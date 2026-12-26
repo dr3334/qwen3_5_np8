@@ -1,0 +1,12 @@
+{
+  "path": "sdk342/mtk_llm_sdk/ptq.py",
+  "before": "ad7c4c47784e3f8b7df509880b513d6a16cc9bc7aceaa4fb6e8556490c06249e",
+  "after": "2c5c01d644adedc1e814a88bd2b1b3adef0d8d7f9c822e06c99fb23b3510bf00",
+  "edits": [
+    {
+      "line": 1673,
+      "remove": 0,
+      "insert": "    if args is None and sys.argv[1:2] == ['qwen3_5']:\n        if sys.argv[2:3]==['--vision-encoder']:\n            from . import q35_vision\n            return q35_vision.main(sys.argv[3:])\n        if sys.argv[2:3]==['--fuse-runtime']:\n            if sys.argv[3:4]==['--calibrate-w4']:\n                from . import q35_calibrate\n                return q35_calibrate.main(sys.argv[4:])\n            if sys.argv[3:4]==['--recurrent']:\n                from . import q35_recurrent\n                return q35_recurrent.main(sys.argv[4:])\n            if sys.argv[3:4]==['--chain']:\n                from . import q35_chain\n                return q35_chain.main(sys.argv[4:])\n            from . import q35_fusion\n            return q35_fusion.main(sys.argv[3:])\n        from . import q35\n        del sys.argv[1]\n        return q35.main()\n"
+    }
+  ]
+}

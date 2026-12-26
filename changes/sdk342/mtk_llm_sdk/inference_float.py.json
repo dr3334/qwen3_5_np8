@@ -1,0 +1,12 @@
+{
+  "path": "sdk342/mtk_llm_sdk/inference_float.py",
+  "before": "32001e309be7a2058049c97815a40541963e53d356715dc9e6f10fff8a1f8710",
+  "after": "45fe47dae42c03bbc2e89f2aac9802713d26b3fc98164e1ddcab01971f6f2d26",
+  "edits": [
+    {
+      "line": 238,
+      "remove": 0,
+      "insert": "    if args is None and sys.argv[1:2] == ['qwen3_5']:\n        from . import q35_float\n        del sys.argv[1]\n        return q35_float.main()\n"
+    }
+  ]
+}
