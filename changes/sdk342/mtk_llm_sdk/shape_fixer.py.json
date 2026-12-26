@@ -1,0 +1,17 @@
+{
+  "path": "sdk342/mtk_llm_sdk/shape_fixer.py",
+  "before": "95c10277e8654abbf8b53496a40fcfcc2eb8ae0d1581285c498569f83a4156bd",
+  "after": "993b314999c31d279aea17bc7b711b731b2124038f429c24bf7fe6d0944747f6",
+  "edits": [
+    {
+      "line": 312,
+      "remove": 1,
+      "insert": "    # 仅放行本分支在 NP8 上实际定形和编译过的 LFM2.5 图。\n    if (mtk_converter.__version__ == '8.16.0' and args.np_compat == 8\n            and quantized_model_infos['llm'] and not quantized_model_infos['encoder']\n            and not quantized_model_infos['embedder']\n            and all(m.get('model_type') == 'lfm2.5' for m in quantized_model_infos['llm'])):\n        logger.warning('LFM2.5: local shape fixing with converter 8.16.0 for NP8')\n    elif tuple(cvt_ver[:2]) == (8, 13) and args.np_compat in (7, 8):\n        logger.warning('LFM2.5: experimental shape fixing with converter 8.13 for NP7/8')\n    elif cvt_ver[0] < 9 or (cvt_ver[0] == 9 and cvt_ver[1] < 2):\n"
+    },
+    {
+      "line": 2170,
+      "remove": 0,
+      "insert": "            # Conv 不消费掩码和旋转位置输入。以第一层 Attention 为准，统一共享输入的数据类型及量化参数。\n            if quantized_model_info['model_type'] == 'lfm2.5' and len(subgraph.inputs) == 7:\n                if layer_idx == 0:\n                    lfm_ref = quantized_model_utils.get_subgraph_from_quantized_model(quantized_model_list['llm'][2])\n                    lfm_ref_info = quantized_model_infos['llm'][2]\n                for j in (1,2,3,6):\n                    if quantized_model_info['input_scales'][j] is None:\n                        tensor_utils.copy_type_and_quant_param(subgraph.tensor_map[subgraph.inputs[j]],\n                                                              lfm_ref.tensor_map[lfm_ref.inputs[j]])\n                        for field in ('input_dtypes','input_scales','input_zero_points'):\n                            quantized_model_info[field][j] = lfm_ref_info[field][j]\n"
+    }
+  ]
+}

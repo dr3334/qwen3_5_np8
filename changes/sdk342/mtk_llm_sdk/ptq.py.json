@@ -1,0 +1,12 @@
+{
+  "path": "sdk342/mtk_llm_sdk/ptq.py",
+  "before": "ad7c4c47784e3f8b7df509880b513d6a16cc9bc7aceaa4fb6e8556490c06249e",
+  "after": "d0f1a69d40d96f52f935cd206434ae91f87c8605eb531d25ad14a4afb0e51cf2",
+  "edits": [
+    {
+      "line": 1060,
+      "remove": 0,
+      "insert": "                if not tail and getattr(config, 'layer_types', None) and config.layer_types[layer_idx] == 'conv':\n                    def calib_data_gen():\n                        for batch in calib_data_gen_():\n                            for idx in [4, 5]:\n                                if batch[idx].shape[2] < 2:\n                                    batch[idx] = np.pad(batch[idx], ((0,0),(0,0),(2-batch[idx].shape[2],0),(0,0)))\n                            yield batch\n"
+    }
+  ]
+}

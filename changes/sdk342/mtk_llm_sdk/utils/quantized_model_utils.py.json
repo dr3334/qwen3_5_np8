@@ -1,0 +1,17 @@
+{
+  "path": "sdk342/mtk_llm_sdk/utils/quantized_model_utils.py",
+  "before": "adf533c3fbb5a691770bb162490cbc21688e0eb0c4d87b848cc4fc09953fe870",
+  "after": "d7ccd91c907c5bc30d5507c7e21e6d1e1e90ca4f0d08f11bbb5a5ab3f72aa857",
+  "edits": [
+    {
+      "line": 215,
+      "remove": 1,
+      "insert": "        if config.extra_input['sink_rope'] or (getattr(config, 'layer_types', None) and\n                config.layer_types[quantized_model_info['lfm_layer']] == 'conv'):\n            # ShortConv 没有注意力 MatMul，沿切片和拼接同步缓存参数，到乘法停止。\n"
+    },
+    {
+      "line": 1589,
+      "remove": 0,
+      "insert": "            if getattr(config, 'layer_types', None):\n                quantized_model_info['lfm_layer'] = chunk_idx\n"
+    }
+  ]
+}
