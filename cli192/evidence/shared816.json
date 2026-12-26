@@ -1,0 +1,34 @@
+{
+  "source_manifest": "5766f8f53c2d05e230c2e4ca932d7a16050522f3dcfaff1426c36214869d4f64",
+  "converter": "8.16.0",
+  "mode": "intersection",
+  "extract_tool": "d3c32710806718595995305198322289201ab30923803b1c4db045c6b7f0f5a1",
+  "extract_seconds": 2.0762493240035838,
+  "entries": 668,
+  "shared_bytes": 116465664,
+  "ports": {
+    "prefill.dla": {
+      "inputs": 33,
+      "outputs": 29,
+      "cache_pairs": 28,
+      "shared_index": 33,
+      "shared_bytes": 116465664
+    },
+    "decode.dla": {
+      "inputs": 33,
+      "outputs": 29,
+      "cache_pairs": 28,
+      "shared_index": 33,
+      "shared_bytes": 116465664
+    }
+  },
+  "before_bytes": 236394903,
+  "after_bytes": 118796779,
+  "manifest": "ff2d9b3f048755c5eb8577c2230d1a1767aba90668978224a347c986e73f096b",
+  "sha256": {
+    "prefill.dla": "b8058ed09f98850d07bc6e7359a741db83fd20d5cd4ed6f480fd5b469281422f",
+    "decode.dla": "c4f36684f9e2b14fabe6306ddfdf4ff135b241324a5ddd7db89b126847b117bf",
+    "shared.bin": "878a457a03fb17f30ea8cc664705c7641b6eaa6443a2c08ea94bc54f19c7a384",
+    "config.yaml": "604fe52f11baa5cc8833b6eb3554cc9a2b35f397534c3e0eed2b385ccf475ea3"
+  }
+}

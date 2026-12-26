@@ -1,0 +1,48 @@
+{
+  "build": "20261225_194332_525946",
+  "source_fast": "cee287fbb55acbdaa51b3f3fb2d4a87aee17e115a9d437b7f17be44ae11431e6",
+  "package_sha256": "796d96ce26a02b73eaa99abd7fef0ff9192a9be9fb5b25587628f03df4e671be",
+  "files": {
+    "added_tokens.yaml": "7c8ee48897620d113e2d32342a3df8cde89facabfdc17c1e8f277f043d60abb1",
+    "cases.txt": "646374f980a9412981884e9f5c2820f99d0e6dc0712fc0516823b24ae03c2433",
+    "config.yaml": "4dd7f89ee6edf3548f95807aa055192be1db050cff1f09c54ad6229313b3f5b3",
+    "decode.dla": "08ce0c7de6aecbae491e765085fd018352acbdd473d9b8b98aa15c6efb822bf4",
+    "embedding_int16.bin": "c90d8553a352e53a65e42335f975bdfc5e3088ab72e07c58f1341bc28aa08dad",
+    "libc++_shared.so": "77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754",
+    "libcommon.so": "c32ae37be18449a474018f6506cc077b733187b13bb8e01858b7fa293be9b8a7",
+    "libhf-tokenizer.so": "e816fa210918fe28435af8a7beb623e1f6491e7ff7a623d88cea119ea39c5d5e",
+    "libmtk_llm.so": "699cd843b2849bfa54a1d716f864de6b0447620a5afbb07384d005a20fe8a99a",
+    "libneuron_adapter.8.so": "b736282823390874e9567610c4a9704de9b4f053bae79809d4310966fb05af93",
+    "libre2.so": "cd1299e4cefab6472835df1563baeb9a5d40597dc12b83a5db4f973a4145670d",
+    "libsentencepiece.so": "299e11870576a4c19154da47999eea3251c7d7bdfbd9f20ea2cedddc08a29dc8",
+    "libtokenizer.so": "822a11d1ebaaa874379d378254b2c17ab5d59957670a72335a9bbbf2f76828fd",
+    "libyaml-cpp.so": "9fd9e555bdf03324ce72acb12a81390a8798740db078cd2fcbd93c2b82477493",
+    "main": "dc247add5e047acb7226a215824c354cf8efa51da9f58bdd65024b43b4d716de",
+    "merges.txt": "b51825d7feed270cd938c6298a49989810dcf25c177624b4fd838269425fa1fe",
+    "paris.txt": "4f8c25ea58d83bdd9d752e7372d7c40b2218d28466cc4b5f141e5d90c85f2c90",
+    "prefill.dla": "cda7e3c153c52ec8e096c0a6d6296d583bc7139f9b4516f2873e4d5ffe648c73",
+    "shared.bin": "ee9286ed7c2e0b02a0b097266b242fdf550a30cdc49facb586f9cb61a337a683",
+    "story128.ids": "6fb029003f63e12707fe8a34769df7dfdc4ce2c5fd6f5f9d556341f78aa9cb07",
+    "version.txt": "185df658c7ac93e80c8650a56a4b3c99baf4b65f7c9c63e1004ee3ae189204fa",
+    "vocab.txt": "205f45f27ffd5a11c8761e3f75129792c2e84e2c3cf7bec4c63eadc95c664962"
+  },
+  "publish": "20261225_200618_949793",
+  "proof": {
+    "timing": {
+      "run": "20261225_195300_442378",
+      "sha256": "49dc2bae986cdb5c76ce29f885faa3562e4c993da50839c76c6d74837285d6ea"
+    },
+    "edges": {
+      "run": "20261225_195236_521699",
+      "sha256": "e109a161981c464172f2015a766c0c900abec78c143120677d0d9d6bd90b3136"
+    },
+    "series": {
+      "run": "20261225_195351_508485",
+      "sha256": "8ffdce3713108624dd1392adbb6f255d515da3ddac299c30cfa0df7a71b3814c"
+    },
+    "release": {
+      "run": "20261225_200625_867084",
+      "sha256": "598a5f37650875a1f78a6b443ceb484d16c75f69863289540e3fd0042bf43dcb"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "path": "cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp",
+  "before": "0fff9ea97c722ee3e1f8aba014ab28b6eb1f0b8190e668429a59ef354c7dfabf",
+  "after": "c83c214c96169883e94d5e2e5005295434a1ad1fe8c443bbd26ba26a93957dcb",
+  "edits": [
+    {
+      "line": 42,
+      "remove": 1,
+      "insert": "    return std::make_unique<DmaBufferAllocator>();\n"
+    }
+  ]
+}

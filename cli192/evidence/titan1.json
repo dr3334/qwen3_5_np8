@@ -1,0 +1,111 @@
+{
+  "run": "20261225_092715_746180",
+  "model": "LFM2.5-230M",
+  "sdk": "3.4.2",
+  "cli": "1.9.2",
+  "backend": "NP8 W4A16",
+  "board": "Titan 1 / mt6897",
+  "purpose": "runtime smoke",
+  "main": "277c267623f3443bdd7d53663faa0d344f6766680e7c353d85ad7740591f4580",
+  "library": "18d94038825d1741b753ea859c8dba6a8bd3ba48daa302160cd0d07e0aaf28e9",
+  "package": "ea9adb954437bed60ff49a14e3c0830e56b744619dc99683f1606e0f4dcdb234",
+  "log": "671a774d5bb92de8ecb5a9977b9e6c25f39d8462c70dd58b2f7a6de172e1c789",
+  "rows": [
+    {
+      "index": 1,
+      "prompt": 6,
+      "generated": [
+        5242,
+        523,
+        7
+      ],
+      "output": "Paris."
+    },
+    {
+      "index": 2,
+      "prompt": 17,
+      "generated": [
+        4967,
+        2737,
+        22849,
+        5785,
+        35313,
+        1317,
+        10818,
+        61606,
+        1147,
+        7
+      ],
+      "output": "我是AI代码的创作者。"
+    },
+    {
+      "index": 3,
+      "prompt": 22,
+      "generated": [
+        1098,
+        5642,
+        856,
+        730,
+        527,
+        523,
+        509,
+        2056,
+        13120,
+        852,
+        1334,
+        526,
+        523,
+        47393,
+        779,
+        7927,
+        535,
+        730,
+        527,
+        2011,
+        730,
+        527,
+        819,
+        527,
+        523,
+        62266,
+        779,
+        7927,
+        535,
+        730,
+        527,
+        2011
+      ],
+      "output": "The answer is 2.\n\nExplanation:\n1. Identify the operation: 2 + 2.\n2. Perform the operation: 2 +"
+    },
+    {
+      "index": 4,
+      "prompt": 17,
+      "generated": [
+        4487,
+        2969,
+        1317,
+        14638,
+        31626,
+        26878,
+        1147,
+        7
+      ],
+      "output": "法国的首都是美国。"
+    },
+    {
+      "index": 5,
+      "prompt": 16,
+      "generated": [
+        1098,
+        5706,
+        803,
+        4389,
+        856,
+        19444,
+        523,
+        7
+      ],
+      "output": "The capital of Japan is Tokyo."
+    }
+  ]
+}

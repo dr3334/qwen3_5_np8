@@ -1,0 +1,36 @@
+modelOptions:
+  promptTokenBatchSize: 128
+  genTokenBatchSize: 1
+  cacheSize: 1024
+  hiddenSize: 1024
+  numHead: 16
+  numLayer: 14
+  headDim: 64
+  maxTokenLength: 1024
+  rotEmbBase: 1000000.0
+  rotEmbNumInputs: 2
+  modelInputType: INT16
+  modelOutputType: INT32
+  cacheType: INT16
+  maskType: INT16
+  rotEmbType: INT16
+  splitMask: true
+runtimeOptions:
+  sharedWeightsPaths:
+    - ./shared.bin
+  useLmHeadSharedWeights: false
+  specialTokens:
+    bosId: 1
+    eosId: 7
+    addBos: false
+    stopToken: 7
+  tokenizerPath:
+    - ./merges.txt
+    - ./vocab.txt
+    - ./added_tokens.yaml
+  tokenEmbPath: ./embedding_int16.bin
+  dlaPromptPaths:
+    - ./prefill.dla
+  dlaGenPaths:
+    - ./decode.dla
+  npLibPath: ./libneuron_adapter.8.so

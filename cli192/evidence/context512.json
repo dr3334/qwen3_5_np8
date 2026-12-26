@@ -1,0 +1,91 @@
+{
+  "build": "20261225_200858_439022",
+  "source_stream": "796d96ce26a02b73eaa99abd7fef0ff9192a9be9fb5b25587628f03df4e671be",
+  "package_sha256": "abb9abcc44d0ca545feca54c1d6df0d366ced4e7cf8e60ee12fc535d90f774a2",
+  "files": {
+    "added_tokens.yaml": "7c8ee48897620d113e2d32342a3df8cde89facabfdc17c1e8f277f043d60abb1",
+    "cases.txt": "646374f980a9412981884e9f5c2820f99d0e6dc0712fc0516823b24ae03c2433",
+    "config.yaml": "782f982d799ce8a10d7f1dc9d74b643cd570507b09762562e9c41de0b4f7eaf4",
+    "decode.dla": "4eb127302372cc4b4129995384b73fb1e716442e37a97a8ecd31e9a375bd9671",
+    "embedding_int16.bin": "c90d8553a352e53a65e42335f975bdfc5e3088ab72e07c58f1341bc28aa08dad",
+    "libc++_shared.so": "77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754",
+    "libcommon.so": "c32ae37be18449a474018f6506cc077b733187b13bb8e01858b7fa293be9b8a7",
+    "libhf-tokenizer.so": "e816fa210918fe28435af8a7beb623e1f6491e7ff7a623d88cea119ea39c5d5e",
+    "libmtk_llm.so": "867e6663e403c96793d8045d8d69d94647ce6b0c5ea0229b11fd8d69649578c4",
+    "libneuron_adapter.8.so": "b736282823390874e9567610c4a9704de9b4f053bae79809d4310966fb05af93",
+    "libre2.so": "cd1299e4cefab6472835df1563baeb9a5d40597dc12b83a5db4f973a4145670d",
+    "libsentencepiece.so": "299e11870576a4c19154da47999eea3251c7d7bdfbd9f20ea2cedddc08a29dc8",
+    "libtokenizer.so": "822a11d1ebaaa874379d378254b2c17ab5d59957670a72335a9bbbf2f76828fd",
+    "libyaml-cpp.so": "9fd9e555bdf03324ce72acb12a81390a8798740db078cd2fcbd93c2b82477493",
+    "main": "519be15be9ee3a8ce27f90d14dcbb8094ec832f9ee4f3a1bd5e7da1ee0cdb173",
+    "merges.txt": "b51825d7feed270cd938c6298a49989810dcf25c177624b4fd838269425fa1fe",
+    "paris.txt": "4f8c25ea58d83bdd9d752e7372d7c40b2218d28466cc4b5f141e5d90c85f2c90",
+    "prefill.dla": "bf83869e5454ca6e3082d3935f99538ca5c489493e3b30f7531b11c705596222",
+    "shared.bin": "248f54059bac97f8ffbdf9609fc180746eaedb8cb4d789e8fac1485736421df6",
+    "story128.ids": "6fb029003f63e12707fe8a34769df7dfdc4ce2c5fd6f5f9d556341f78aa9cb07",
+    "version.txt": "185df658c7ac93e80c8650a56a4b3c99baf4b65f7c9c63e1004ee3ae189204fa",
+    "vocab.txt": "205f45f27ffd5a11c8761e3f75129792c2e84e2c3cf7bec4c63eadc95c664962"
+  },
+  "cache": 512,
+  "publish": "20261225_201832_735529",
+  "proof": {
+    "timing": {
+      "run": "20261225_201155_361150",
+      "sha256": "e6fcac2a1c1ac5a40204d0f0c1fa1b568d299e1637d06d9c85548aaa1b82aba7"
+    },
+    "edges": {
+      "run": "20261225_201507_967145",
+      "sha256": "500a4465cd8447777a97ab4f4ce051ec02aa44d3b9fc31e5cf3493b6910bc1c8"
+    },
+    "series": {
+      "run": "20261225_201542_696597",
+      "sha256": "a8346a73c9d29cebfe7ad401a419428ea85ddeb77d9d222179eea5ed983f053e"
+    },
+    "release": {
+      "run": "20261225_201840_123333",
+      "sha256": "561a9b47282f12ff7cf6a94c4a4a2273691671bf0f43f68cbadb20586877a6df"
+    }
+  },
+  "compile": {
+    "flags": [
+      "--arch=mdla5.0",
+      "--opt=3",
+      "--opt-footprint",
+      "--opt-aggressive",
+      "--stable-linearize",
+      "--gno=LTS",
+      "--gno-exp",
+      "--gno-non-4d-tiling",
+      "--fc-to-conv",
+      "--split-16a4w-conv-oc",
+      "--mdla-int16-lut",
+      "--l1-size-kb=3072",
+      "--num-mdla=2",
+      "--suppress-input",
+      "--suppress-output",
+      "--show-memory-summary",
+      "--show-exec-plan",
+      "--disallow-bridge"
+    ],
+    "files": {
+      "prefill.dla": "bf83869e5454ca6e3082d3935f99538ca5c489493e3b30f7531b11c705596222",
+      "decode.dla": "4eb127302372cc4b4129995384b73fb1e716442e37a97a8ecd31e9a375bd9671",
+      "shared.bin": "248f54059bac97f8ffbdf9609fc180746eaedb8cb4d789e8fac1485736421df6"
+    },
+    "accepted": true,
+    "decode": {
+      "inputs": 34,
+      "outputs": 29,
+      "scores_bytes": 108,
+      "cache_input_bytes": 6324224,
+      "shared_bytes": 116465664
+    },
+    "prefill": {
+      "inputs": 34,
+      "outputs": 29,
+      "scores_bytes": 108,
+      "cache_input_bytes": 6324224,
+      "shared_bytes": 116465664
+    }
+  }
+}
