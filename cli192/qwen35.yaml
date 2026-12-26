@@ -1,0 +1,64 @@
+modelOptions:
+  promptTokenBatchSize: 128
+  genTokenBatchSize: 1
+  cacheSize: 1024
+  hiddenSize: 1024
+  numHead: 8
+  headDim: 256
+  numLayer: 24
+  maxTokenLength: 1024
+  modelInputType: INT16
+  modelOutputType: INT16
+  cacheType: FP16
+  maskType: FP16
+  rotEmbType: FP16
+  rotEmbBase: 10000000.0
+runtimeOptions:
+  specialTokens:
+    bosId: 248045
+    eosId: 248044
+    addBos: false
+    stopToken: [248044, 248046]
+  tokenizerPath: [merges.txt, vocab.txt, added_tokens.yaml]
+  tokenEmbPath: emb.bf16
+  npLibPath: ./libneuron_adapter.8.so
+  dlaPromptPaths:
+    - l0c_128.dla
+    - l0x_128.dla
+    - l1x_128.dla
+    - l2x_128.dla
+    - l4x_128.dla
+    - l5x_128.dla
+    - l6x_128.dla
+    - l8x_128.dla
+    - l9x_128.dla
+    - l10x_128.dla
+    - l12x_128.dla
+    - l13x_128.dla
+    - l14x_128.dla
+    - l16x_128.dla
+    - l17x_128.dla
+    - l18x_128.dla
+    - l20x_128.dla
+    - l21x_128.dla
+    - l22x_128.dla
+  dlaGenPaths:
+    - l0c_1.dla
+    - l0x_1.dla
+    - l1x_1.dla
+    - l2x_1.dla
+    - l4x_1.dla
+    - l5x_1.dla
+    - l6x_1.dla
+    - l8x_1.dla
+    - l9x_1.dla
+    - l10x_1.dla
+    - l12x_1.dla
+    - l13x_1.dla
+    - l14x_1.dla
+    - l16x_1.dla
+    - l17x_1.dla
+    - l18x_1.dla
+    - l20x_1.dla
+    - l21x_1.dla
+    - l22x_1.dla

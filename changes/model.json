@@ -1,0 +1,13 @@
+{
+  "model": "qwen3.5-dense",
+  "files": {
+    "sdk342/mtk_llm_sdk/inference_float.py": "45fe47dae42c03bbc2e89f2aac9802713d26b3fc98164e1ddcab01971f6f2d26",
+    "sdk342/mtk_llm_sdk/ptq.py": "2c5c01d644adedc1e814a88bd2b1b3adef0d8d7f9c822e06c99fb23b3510bf00",
+    "sdk342/mtk_llm_sdk/shape_fixer.py": "95c10277e8654abbf8b53496a40fcfcc2eb8ae0d1581285c498569f83a4156bd",
+    "sdk342/mtk_llm_sdk/utils/const.py": "9f0aea65658b773881607b1d3411b77dfd49008a1156372e401310e6735dbe69",
+    "sdk342/mtk_llm_sdk/utils/quantized_model_utils.py": "adf533c3fbb5a691770bb162490cbc21688e0eb0c4d87b848cc4fc09953fe870",
+    "sdk342/mtk_llm_sdk/utils/utils.py": "4a8c72ee2c1712356f92d3cacd4ccc77f471c5cb43d94755fbcb9902a976aeab",
+    "cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp": "c83c214c96169883e94d5e2e5005295434a1ad1fe8c443bbd26ba26a93957dcb",
+    "cli192/jni/prebuilt/src/mtk_llm.cpp": "7b5580a3b0e5eade0cb983c0bdcd910a05ecc507fefe7c8af9af23c2f415414f"
+  }
+}

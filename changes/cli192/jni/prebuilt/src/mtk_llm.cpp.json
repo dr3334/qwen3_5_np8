@@ -1,0 +1,52 @@
+{
+  "path": "cli192/jni/prebuilt/src/mtk_llm.cpp",
+  "before": "f97e38a530ae293d057c814821a4b26d3af35bfc1048189b48884a67e239cf94",
+  "after": "7b5580a3b0e5eade0cb983c0bdcd910a05ecc507fefe7c8af9af23c2f415414f",
+  "edits": [
+    {
+      "line": 10,
+      "remove": 0,
+      "insert": "#include \"q35_cli.h\"\n"
+    },
+    {
+      "line": 56,
+      "remove": 0,
+      "insert": "    if (runtimeOptions.tokenEmbFile.getName()==\"emb.bf16\" && modelOptions.hiddenSize==1024) {\n        if(q35 || preloadedSharedWeights) return false;\n        *runtime=q35=new Q35Cli(modelOptions,runtimeOptions);\n        return true;\n    }\n"
+    },
+    {
+      "line": 64,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ require(tokenSize==128||tokenSize==1,\"width\"); q35->switch_width(tokenSize); return; }\n"
+    },
+    {
+      "line": 75,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ delete q35; q35=nullptr; graphs.clear(); return; }\n"
+    },
+    {
+      "line": 111,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ return q35->run(inputTokens,outputKind); }\n"
+    },
+    {
+      "line": 199,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ q35->reset(); return; }\n"
+    },
+    {
+      "line": 214,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ return q35->used; }\n"
+    },
+    {
+      "line": 235,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ return false; }\n"
+    },
+    {
+      "line": 240,
+      "remove": 0,
+      "insert": "    if(q35 && runtime==q35){ q35->begin_prompt(count); return; }\n"
+    }
+  ]
+}
