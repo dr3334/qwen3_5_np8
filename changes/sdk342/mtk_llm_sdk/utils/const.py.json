@@ -1,0 +1,12 @@
+{
+  "path": "sdk342/mtk_llm_sdk/utils/const.py",
+  "before": "afd8e9c767d0c5ec07db0bd1da380db1447095cb83c9d90750b0af92d25dfda9",
+  "after": "9f0aea65658b773881607b1d3411b77dfd49008a1156372e401310e6735dbe69",
+  "edits": [
+    {
+      "line": 65,
+      "remove": 0,
+      "insert": "    'qwen3_5',\n"
+    }
+  ]
+}

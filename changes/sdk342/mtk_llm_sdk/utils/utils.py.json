@@ -1,0 +1,27 @@
+{
+  "path": "sdk342/mtk_llm_sdk/utils/utils.py",
+  "before": "68f02b270dc48a07a54b0f0b4402f745c2dd8729030617f85cb7f380fb6ace8e",
+  "after": "4a8c72ee2c1712356f92d3cacd4ccc77f471c5cb43d94755fbcb9902a976aeab",
+  "edits": [
+    {
+      "line": 1321,
+      "remove": 0,
+      "insert": "        elif model_type == 'qwen3_5':\n            import_path = 'mtk_llm_sdk.models.llm.configuration_qwen35'\n            class_name = 'Qwen35Config'\n"
+    },
+    {
+      "line": 1489,
+      "remove": 0,
+      "insert": "        elif config.model_type == 'qwen3_5':\n            import_path = 'mtk_llm_sdk.tokenizers.tokenization_utils_fast'\n            tokenizer_class_name = 'PreTrainedTokenizerFast'\n"
+    },
+    {
+      "line": 1817,
+      "remove": 0,
+      "insert": "    elif config.model_type == 'qwen3_5':\n        import_path = 'mtk_llm_sdk.models.llm.modeling_qwen35'\n        chunk_class_name = 'Qwen35ModelChunk'\n"
+    },
+    {
+      "line": 2003,
+      "remove": 0,
+      "insert": "        elif llm_config.model_type == 'qwen3_5':\n            import_path = 'mtk_llm_sdk.models.llm.modeling_qwen35'\n            tail_class_name = 'Qwen35Tail'\n"
+    }
+  ]
+}
