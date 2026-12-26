@@ -1,0 +1,25 @@
+SDK
+torch 2.14.1+cpu
+mtk-llm-sdk 3.4.2
+mtk-converter 8.16.0
+mtk-quantization 8.2.1
+safetensors 0.8.0
+numpy 1.26.4
+Reference
+torch 2.7.0+cpu
+transformers 5.16.1
+tokenizers 0.23.3
+safetensors 0.8.0
+Pillow 12.2.0
+numpy 2.2.6
+NP8 /qwen3_5_np8/tools/np8/neuron_sdk
+Version: 8.2.31
+uSDK /mnt/d/qwen3_5_np8/tools/llm_cmdline_tool-1.9.2
+1.9.2
+fc83925f4460e457f96d32e4d95b8cc5bd99bf6b66147af0acff0e9b7058b1a8  /qwen3_5_np8/tools/np8/neuron_sdk/host/bin/ncc-tflite
+b736282823390874e9567610c4a9704de9b4f053bae79809d4310966fb05af93  /qwen3_5_np8/tools/np8/neuron_sdk/mt6897/lib/libneuron_adapter.8.so
+0fff9ea97c722ee3e1f8aba014ab28b6eb1f0b8190e668429a59ef354c7dfabf  /mnt/d/qwen3_5_np8/tools/llm_cmdline_tool-1.9.2/jni/prebuilt/src/executor/neuron_usdk_executor.cpp
+ad7c4c47784e3f8b7df509880b513d6a16cc9bc7aceaa4fb6e8556490c06249e  /qwen3_5_np8/environment/sdk342-venv-8.16.0/lib/python3.10/site-packages/mtk_llm_sdk/ptq.py
+f3f87bb8ab3c26c7ecfd3ac60421d7f32b0503d1d6c5baf8bac42ed93d86351a  /mnt/d/qwen3_5_np8/outputs/Vision192/images/dog.jpg
+a8ca6d734765703b09728ab47fe59f473d93ae3967fc24c7c0288c3c7adb7130  /mnt/d/qwen3_5_np8/outputs/Vision192/images/portrait.jpg
+141fbc350c413d65e3ca79a77b3164940413d57e1dd628a56defa79222db2c6b  /mnt/d/qwen3_5_np8/tools/wheels/mtk_converter-8.16.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl

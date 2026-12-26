@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+# 同一 Git 仓库内的三个 Windows 工作树共用入口。未登记的分支仍保留 Git 差异检查。
+branch=$(git branch --show-current)
+case "$branch" in
+    main|lfm2.5|qwen3.5-dense) ;;
+    *) exec git diff --cached --check ;;
+esac
+dir=$(dirname "$0")
+root=$(cd "$dir/../.." && pwd)
+work=$(git rev-parse --show-toplevel)
+expected="$root"
+if test "$branch" != main; then expected="$root/branches/$branch"; fi
+if test "$(cd "$work" && pwd)" != "$expected"; then
+    echo "当前工作树没有绑定此模型，已执行暂存差异检查" >&2
+    exec git diff --cached --check
+fi
+pwsh=pwsh
+if ! command -v pwsh >/dev/null 2>&1; then
+    pwsh="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe"
+fi
+exec "$pwsh" -NoProfile -NonInteractive -File "$root/environment/check-model.ps1" -Model "$branch" -Level L0 -Staged -SyncLessons

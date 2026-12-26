@@ -1,0 +1,18 @@
+#!/bin/sh
+# 每次只同步本次提交的分支。失败时保留提交，以相同命令可重试。
+set -eu
+branch=$(git branch --show-current)
+case "$branch" in
+    main|lfm2.5|qwen3.5-dense) ;;
+    *) exit 0 ;;
+esac
+root=$(cd "$(dirname "$0")/../.." && pwd)
+expected="$root"
+if test "$branch" != main; then expected="$root/branches/$branch"; fi
+test "$(pwd)" = "$expected" || exit 0
+pwsh=pwsh
+if ! command -v pwsh >/dev/null 2>&1; then
+    pwsh="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe"
+fi
+"$pwsh" -NoProfile -NonInteractive -File "$root/environment/sync-guides.ps1" -Model "$branch" ||
+    { echo "提交已保留。排除错误后执行 environment/sync-guides.ps1 -Model $branch" >&2; exit 1; }

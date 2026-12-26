@@ -1,0 +1,1 @@
+MediaTek LLM SDK 3.4.2 | MTK Converter 8.16.0 | llm_cmdline_tool 1.9.2 uSDK | NP8 8.0.11 build20260211 | ncc-tflite 8.2.31 | MT8792
