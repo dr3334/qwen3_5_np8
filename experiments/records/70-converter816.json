@@ -1,0 +1,159 @@
+[
+  {
+    "id": "CVT-816",
+    "title": "在没有 Reshape 的图上完成 128t 和 1t 定形",
+    "aliases": [
+      "8.16.0",
+      "Converter",
+      "keep_dims",
+      "input_axis",
+      "W4A16",
+      "128t",
+      "1t"
+    ],
+    "why": "原脚本要求找到一个 [1,128,-1] 形状常量。8.16.0 能直接输出 [1,T,C]。输入投影、输出投影、门控 MLP 和 Full Attention 投影因此都在生成 1t 时失败。",
+    "change": "第一步读取图结构。存在 Reshape 时只改它引用的形状常量。没有 Reshape 时逐层检查 keep_dims、input_axis=-1 和所有动态张量的批量与时间轴。第二步用同一量化对象导出两种长度，核对参数。第三步固定 tuned19 和 cal4 的 W4 参数，重建三张合图，分别编译后交给 CLI 1.9.2 的已有运行库。",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35.py": "先完整检查再改维度。记录每组转换器版本，拒绝跨版本续跑。缺失元数据、空文件或早于定形的 DLA 重新编译。",
+      "sdk342/scripts/check_specialize.py": "构造真实 NRP 消息，覆盖两种正常结构、六种异常结构和同值无关常量。",
+      "sdk342/scripts/env.sh": "改用项目统一解释器和独立工作目录。",
+      "sdk342/scripts/ptq.sh": "按模型枚举投影，分开 on/off 的校准数据、日志和构建目录。",
+      "sdk342/scripts/build_merged.sh": "按顺序重建单图 Decode、单图 Prefill 和可选 cal4 视觉图。",
+      "vision/src/build.sh": "每次构建先核对实际加载的转换器。",
+      "vision/src/bench_delta.py": "默认使用 8.16 单图 1+1、swap 和原版 main，核验板测包。显式指定旧增量路径时保留历史对照。",
+      "environment/versions.txt": "记录本分支默认版本。",
+      "environment/sdk342-freeze.txt": "保存 Python 3.10 实际依赖及三个本地 MTK wheel 的路径。",
+      "environment/verified-tools.txt": "登记独立环境、工具和转换器 wheel 的 SHA-256。",
+      "experiments/evidence/converter816.json": "锁定已实测的 CLI、运行库、DLA 清单和对照结果。",
+      "vision/src/run.py": "设备默认走 8.16 单图语言与可选 cal4。逐文件核验哈希，保留 --legacy 回放旧包。",
+      "vision/POWER_DELTA.md": "在 19+1 的历史实验命令中明确指定 --prefill 19，避免混用新默认值。",
+      "vision/src/check_cli.py": "离线检查默认 1+1、历史 19+1 和 19+19 参数，拒绝不兼容的图组合。"
+    },
+    "verify": "从管理根执行 bash environment/prepare.sh qwen3.5-dense。原权重量化用 bash branches/qwen3.5-dense/sdk342/scripts/ptq.sh on 和 ptq.sh off，独立合图用 bash branches/qwen3.5-dense/sdk342/scripts/build_merged.sh on。执行 python3 environment/release816.py qwen3.5-dense 核实发布文件。Titan 1 以原版 main 预热一次，固定 128 个位置和 32 步 Decode，各测五次取中位数。图文为 256×256 RGB，64 个图像位置加 64 个文本位置。",
+    "reason": "采用 8.16.0。两种模式的 32 步真机序列与对照一致，另两组各 9 份全词表 logits 和视觉特征逐字节一致。狗、肖像、狗三次重入得到 dog、person、dog。",
+    "risk": "原权重独立量化后，纯文本 148/148、含视觉 199/199 张分段图编译通过。关闭视觉只加载 320 个语言权重键。两模式使用不同激活校准集，共有的 148 张图中 W4 权重参数均相同，只有 14 张图的外部量化参数相同。每个模式内部的 72 对双长度图分别匹配，不能跨校准集混装。板测使用原 tuned19 和 cal4 参数重建的合图。状态和部分算子使用浮点。短测无法证明升级提速。其他 Dense 尺寸未测。",
+    "question": "为什么不能直接删掉形状常量个数的检查？",
+    "answer": "形状常量消失也可能是导出错误。只有算子确实保留三维、通道轴正确且动态形状一致时，改时间维才有效。",
+    "next": "如果要发布重新量化的全新权重，先重做 tuned19 和 cal4 拟合、长上下文边界及固定历史 logits，再比较同条件吞吐。",
+    "related": [
+      "PRE-004",
+      "VIS-008"
+    ],
+    "data": [
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "图文原权重分段 PTQ 与 NCC",
+        "path": [
+          "raw_ptq"
+        ],
+        "fields": [
+          "groups",
+          "compiled",
+          "pairs",
+          "language_w4",
+          "vision_w4"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "纯文本原权重分段 PTQ 与 NCC",
+        "path": [
+          "raw_ptq_off"
+        ],
+        "fields": [
+          "groups",
+          "compiled",
+          "pairs",
+          "language_w4",
+          "vision_w4"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "两套校准数据的语言图对比",
+        "path": [
+          "on_off_projection_compare"
+        ],
+        "fields": [
+          "off_keys",
+          "visual_keys_off",
+          "visual_keys_on",
+          "weights_equal",
+          "io_equal"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "独立验证",
+        "path": [],
+        "fields": [
+          "executor_samples",
+          "byte_identical_device_logits",
+          "classification",
+          "delta_block_state_max_abs"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "8.13 纯文本",
+        "path": [
+          "old_text"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "8.16 纯文本",
+        "path": [
+          "text"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps",
+          "prefill_ms",
+          "decode_ms_est",
+          "switch_ms",
+          "request_first_ms",
+          "pre_calls",
+          "dec_calls"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "8.13 图文",
+        "path": [
+          "old_vision"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/converter816.json",
+        "label": "8.16 图文",
+        "path": [
+          "vision"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps",
+          "prefill_ms",
+          "decode_ms_est",
+          "switch_ms",
+          "vision_preprocess_ms",
+          "vision_inference_ms",
+          "vision_ms",
+          "request_first_ms"
+        ]
+      }
+    ],
+    "stage": "model",
+    "decision": "use",
+    "group": "转换器迁移",
+    "precision": "W4A16 · Converter 8.16.0"
+  }
+]

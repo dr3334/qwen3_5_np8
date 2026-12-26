@@ -1,0 +1,27 @@
+{
+  "text": {
+    "files": 62,
+    "bytes": 1358648411,
+    "sha256": "ef7e18acc069098c4252710fea3eb0f293fdd6006772ff3ff78efa8526f33371"
+  },
+  "vision1-cal4": {
+    "files": 2,
+    "bytes": 52283052,
+    "sha256": "bbabd3647b9534d0f56472bb987fff374460c2ae2a1e6d0dfdfd0dadbcc8a762"
+  },
+  "vision4-cal4": {
+    "files": 5,
+    "bytes": 52426488,
+    "sha256": "9599741c900d3a8a885046c9527e24ca4c039ee3964da74fa4d4d0f32e611b78"
+  },
+  "vision14-cal4": {
+    "files": 15,
+    "bytes": 52824816,
+    "sha256": "1578bb59db8a7946a85cdba1303fefcc2f2b9979a62544367bae2faa2ad64254"
+  },
+  "cases": {
+    "files": 10,
+    "bytes": 403171,
+    "sha256": "547aa20c15824f6c628c9a8e6d0c7fe09c002bc17b754cb5f4721ffcaa7fe6f3"
+  }
+}

@@ -1,0 +1,635 @@
+[
+  {
+    "id": "PWR-001",
+    "title": "用空等对照定位 30 秒降速",
+    "group": "持续性能",
+    "stage": "continuous",
+    "decision": "baseline",
+    "aliases": [
+      "P0",
+      "wait33",
+      "wait30000",
+      "wait120000",
+      "PowerHAL"
+    ],
+    "commit": "2e1d2a6",
+    "files": {
+      "cli192/runtime/power_window.h": "单调时钟检查申请时长，续期前释放旧句柄，退出时释放。",
+      "cli192/tools/power_main.py": "在独立目录生成 main_power，保留原版 main。",
+      "vision/src/report_delta.py": "按请求开始时间拆分 30 秒前后并统计总耗时。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "wait30000",
+        "fields": [
+          "requests",
+          "prefill_weighted_tps",
+          "decode_weighted_tps"
+        ],
+        "path": [
+          "groups",
+          "wait30000"
+        ]
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "wait120000",
+        "fields": [
+          "requests",
+          "prefill_weighted_tps",
+          "decode_weighted_tps"
+        ],
+        "path": [
+          "groups",
+          "wait120000"
+        ]
+      }
+    ],
+    "why": "连续请求后 Decode 掉速。要区分累计推理负载与从申请开始计时的窗口。",
+    "change": "保持 19 图和输入一致，先等 33 秒才喂提示。分别申请 30 秒和 120 秒，交错运行，记录真实句柄、等待与释放。",
+    "verify": "先核对请求的首个时间戳，再用总 token 除以总秒数。不要平均两组的 token/s。",
+    "reason": "等待期间没有连续推理，长窗口组仍较快，支持窗口过期是重要因素。",
+    "risk": "测试无法完全隔离温度和系统调度，也不能推出无限续期安全。",
+    "question": "直接比较首轮和末轮有什么混杂因素？",
+    "answer": "首轮含冷缓存效应，末轮可能既升温又已过锁的有效期。空等能减少计算量这项差异。",
+    "next": "同一起始温度下交错复测，记录窗口与温度变化。",
+    "related": [
+      "PWR-002"
+    ]
+  },
+  {
+    "id": "PWR-002",
+    "title": "按任务续期并核对释放",
+    "group": "持续性能",
+    "stage": "continuous",
+    "decision": "use",
+    "aliases": [
+      "P0",
+      "PowerHAL",
+      "renew",
+      "swap72",
+      "swap72_no_renew"
+    ],
+    "commit": "2e1d2a6",
+    "files": {
+      "cli192/runtime/power_window.h": "单调时钟检查申请时长，续期前释放旧句柄，退出时释放。",
+      "cli192/tools/power_main.py": "在独立目录生成 main_power，保留原版 main。",
+      "vision/src/report_delta.py": "按请求开始时间拆分 30 秒前后并统计总耗时。",
+      "cli192/tools/power_window_test.cpp": "用可控时钟模拟续期和析构，检查同一时刻只有一个句柄。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "30 秒单次",
+        "fields": [
+          "requests",
+          "locks",
+          "renew_ms",
+          "ge30_n",
+          "ge30_decode_tps",
+          "decode_weighted_tps",
+          "last6_decode_median"
+        ],
+        "where": {
+          "series": "swap72_no_renew",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "30 秒并按需续期",
+        "fields": [
+          "requests",
+          "locks",
+          "renew_ms",
+          "ge30_n",
+          "ge30_decode_tps",
+          "decode_weighted_tps",
+          "last6_decode_median"
+        ],
+        "where": {
+          "series": "swap72",
+          "mode": "off"
+        }
+      }
+    ],
+    "why": "单次 30 秒性能请求会在长任务中途过期。",
+    "change": "将窗口设为 30000 ms，25000 ms 检查续期。在请求、Prefill 块和每 8 次 Decode 的边界判断，先释放再申请。",
+    "verify": "比较两组 72 轮相同文本、19+1、tile、swap、单读取线程。按开始时间归组，核对句柄和释放对数。",
+    "reason": "续期组跨过 30 秒后保持较高吞吐，采用显式有界窗口。",
+    "risk": "该实验只有约 56 秒的续期运行。保留系统热保护，不能承诺长期稳态。",
+    "question": "为什么不能直接用短测中位数评估续期？",
+    "answer": "短测可能在第一次到期前已经完成，没有覆盖需要续期的区间。",
+    "next": "在产品允许的热预算内按相同锁策略比较更长任务，记录起止温度与慢请求。",
+    "related": [
+      "PWR-001",
+      "PRE-008"
+    ]
+  },
+  {
+    "id": "DEC-000",
+    "title": "先测递归公式和 FP16 回灌",
+    "group": "Decode 与运行时",
+    "stage": "host",
+    "decision": "use",
+    "aliases": [
+      "softplus",
+      "feedback",
+      "FP16",
+      "state"
+    ],
+    "commit": "775cc16",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "检查 softplus、归一化、缩放以及 S′ 的 FP16 端口。",
+      "vision/src/align_recurrent.py": "用主机公式和实际输入分析误差。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "主机状态测试",
+        "fields": [
+          "steps",
+          "grid_points",
+          "softplus_max_abs",
+          "minimum_state_cos",
+          "minimum_y_cos",
+          "max_state_error"
+        ],
+        "path": [
+          "quality",
+          "state"
+        ]
+      }
+    ],
+    "why": "递归状态在每一步都要成为下一步的输入，一步接近并不足以证明稳定。",
+    "change": "保留每头的衰减与 β，比较逐步 FP32 和经 FP16 存取的状态。对 softplus 做网格检查，再比较输出和状态误差。",
+    "verify": "检查 seed=342 的 1024 步回灌记录。把最差余弦和最大绝对误差与单步结果分开记录。",
+    "reason": "这组数据支持继续测板端状态回灌。",
+    "risk": "这是主机样本，无法排除 MDLA 广播或端口布局错误。",
+    "question": "为什么要同时报告余弦和绝对误差？",
+    "answer": "方向接近时幅值仍可能偏离，下一步还会乘以不同的 K。",
+    "next": "用真实首层 trace 验证两条端口，见 GDN-000。",
+    "related": [
+      "GDN-000",
+      "DEC-006"
+    ]
+  },
+  {
+    "id": "DEC-001",
+    "title": "把 18 个递归更新接进一张 1t 图",
+    "group": "Decode 与运行时",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "P4",
+      "tile",
+      "1t",
+      "单图",
+      "Decode",
+      "d1"
+    ],
+    "commit": "775cc16",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "按层连接状态输入输出、门控、下一段投影和词表头。",
+      "vision/src/recurrent_package.py": "为 1t 导出独立的增量包，检查图和运行库。",
+      "cli192/runtime/recurrent.h": "按照分组解析状态、三帧历史和全注意力端口。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "BMM 与复制",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "bmm",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "Tile 与复制",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "copy",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "Tile 与交换",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "swap_early",
+          "mode": "off"
+        }
+      }
+    ],
+    "why": "原先每个 DeltaNet 结果都要返回 CPU，18 个中断点把每步切成 19 段。",
+    "change": "先以 BMM 外积接通状态，再只替换为显式 Tile。将 18 个更新、6 个全注意力、投影、MLP、卷积与词表连接，外部保留每层状态端口。",
+    "verify": "对照 128+32 纯文本。先比同为 copy 的两种外积，再固定 Tile 比反馈方式。用 Q35_RECURRENT 和计算提交计数核实。",
+    "reason": "每步一次计算在真机可行。BMM 同样一次提交却较慢，说明图内算子仍决定成本。",
+    "risk": "这里 Prefill 仍为 19 次。CPU 负责位置、掩码、缓存、输入处理和采样。一次 compute 不代表只调用一次 API。",
+    "question": "为什么不把整个生成过程也只提交一次？",
+    "answer": "每步需要拿到输出选出新 token，再写入下一步输入和缓存。当前图按一个 Decode token 导出。",
+    "next": "固定计算图后比较 copy、swap 和 link 的端到端开销。",
+    "related": [
+      "GDN-040",
+      "DEC-002",
+      "PRE-004"
+    ]
+  },
+  {
+    "id": "DEC-002",
+    "title": "对照复制、缓冲交换和静态回连",
+    "group": "Decode 与运行时",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "copy",
+      "swap",
+      "link",
+      "state_io"
+    ],
+    "commit": "4804557",
+    "files": {
+      "cli192/runtime/recurrent.h": "分离反馈策略，显式记录复制字节和重绑数。",
+      "cli192/runtime/backend.h": "核对 IOBuffer 生命周期与注册。",
+      "vision/src/bench_delta.py": "选择 --io 并复核计数。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "复制",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "copy",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "交换",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "swap_early",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "静态回连",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "link_early",
+          "mode": "off"
+        }
+      }
+    ],
+    "why": "每层有 16×128×128 个 FP16 状态元素。18 层合计 9 MiB，逐步复制会增加耗时。",
+    "change": "copy 保留独立拷贝。swap 从第二步交换 18 对缓冲再登记。link 在初始化时连接输入和输出。三者都用同一套 token 与图。",
+    "verify": "比较同为一个读取线程的短测，再检查 32 步 swap 是否交换 31×18=558 对。",
+    "reason": "当前吞吐优先路径选 swap。减少状态端口重复登记时可以单独评估 link。",
+    "risk": "静态回连只对已验证的矩阵端口成立。卷积历史有重叠读写风险。",
+    "question": "零复制就一定最快吗？",
+    "answer": "还要考虑缓冲访问属性与同步，link 和 swap 的计时包含这些成本。",
+    "next": "分别统计重绑、DMA 读取和采样，在同温度下复测。",
+    "related": [
+      "DEC-003",
+      "DEC-004",
+      "PWR-002"
+    ]
+  },
+  {
+    "id": "DEC-003",
+    "title": "区分矩阵回连和三帧历史移位",
+    "group": "Decode 与运行时",
+    "stage": "model",
+    "decision": "reject",
+    "aliases": [
+      "tile_history",
+      "history_link",
+      "history_swap",
+      "history_copy",
+      "110640"
+    ],
+    "commit": "4804557",
+    "files": {
+      "cli192/runtime/recurrent.h": "为卷积历史保留独立的读取与回写时序。",
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "检查 tile_history 图的历史输出。",
+      "vision/src/report_delta.py": "在 EXCLUDED 中保留原位重叠试验。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "已排除的错误实验",
+        "fields": [
+          "20261225_110640_777482"
+        ],
+        "path": [
+          "excluded"
+        ]
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "独立输出后复制",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "history_copy",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "独立历史输出与矩阵回连",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "history_link",
+          "mode": "off"
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "独立历史输出与矩阵交换",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "history_swap",
+          "mode": "off"
+        }
+      }
+    ],
+    "why": "卷积历史需保留旧帧并移位，输入输出地址重叠会破坏后续读取。",
+    "change": "拒绝三帧历史原位拼接。保留 CPU 移位作为默认实现。若测试图内生成，先写独立输出，再回写历史。",
+    "verify": "对原位试验逐步比较原始 logits 和 ID。随后单独查看隔离缓冲的 history 分组，严禁混入错误试验计时。",
+    "reason": "原位试验在第二个 Decode 步就出现 logits 差异，第五个输出 ID 分叉。表中速度来自独立历史输出的替代路径。",
+    "risk": "矩阵可以回连的结论不能移植到重叠的切片和拼接操作。",
+    "question": "只检查第一个词能发现这个错误吗？",
+    "answer": "不能。错误历史要等下一步被读到后才生效，logits 可能早于首选 ID 改变。",
+    "next": "若能保证读完再写，先做逐步字节对照，再核对多次复位。",
+    "related": [
+      "DEC-002",
+      "FUS-001"
+    ]
+  },
+  {
+    "id": "DEC-004",
+    "title": "按反馈方式选择读取线程",
+    "group": "Decode 与运行时",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "readers",
+      "swap_short",
+      "copy_threads"
+    ],
+    "commit": "4804557",
+    "files": {
+      "cli192/runtime/pool.h": "复用工作线程读取三帧历史与分片 logits。",
+      "vision/src/bench_delta.py": "固定模式后改变 --copy-threads。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "link 2 线程",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "readers",
+          "mode": "off",
+          "threads": 2
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "link 4 线程",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "readers",
+          "mode": "off",
+          "threads": 4
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "link 8 线程",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "readers",
+          "mode": "off",
+          "threads": 8
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "swap 1 线程",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "swap_short",
+          "mode": "off",
+          "threads": 1
+        }
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.csv",
+        "label": "swap 4 线程",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_tps_p50",
+          "decode_tps_p50"
+        ],
+        "where": {
+          "series": "swap_short",
+          "mode": "off",
+          "threads": 4
+        }
+      }
+    ],
+    "why": "状态回连后，CPU 读取 DMA 和多线程同步开销可能超过计算节省。",
+    "change": "先固定 link，逐一测 1、4、8、2、1 个读线程，再用 swap 分别测 1 和 4 个。",
+    "verify": "对照同一反馈方式内的 Decode 中位数，同时看 Prefill 是否被争用。保留首尾单线程作为漂移参照。",
+    "reason": "link 可从 4 个读线程获益。swap 的单线程组更快，当前保留 1。",
+    "risk": "不同系列的样本量和当时温度不同，不可仅按整表最高值决定。",
+    "question": "为什么不能照搬 CPU 递归的 8 线程设置？",
+    "answer": "读取、同步和计算的成本比例不同，Decode 单步可分摊的工作很少。",
+    "next": "若输入布局或 IO 缓冲改变，重新做同批线程消融。"
+  },
+  {
+    "id": "DEC-005",
+    "title": "用交错运行比较 19 图与 1 图",
+    "group": "Decode 与运行时",
+    "stage": "continuous",
+    "decision": "baseline",
+    "aliases": [
+      "ABBA",
+      "calls1",
+      "calls19"
+    ],
+    "commit": "ae107ec",
+    "files": {
+      "vision/src/report_delta.py": "按 1、19、19、1 顺序合并四次运行，保留各自慢轮。",
+      "vision/src/bench_delta.py": "分开记录计算、首步、稳定引擎和切换。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "calls19",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_weighted_tps",
+          "decode_weighted_tps",
+          "decode_tps_p50"
+        ],
+        "path": [
+          "groups",
+          "calls19"
+        ]
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "calls1",
+        "fields": [
+          "requests",
+          "calls_per_decode",
+          "prefill_weighted_tps",
+          "decode_weighted_tps",
+          "decode_tps_p50"
+        ],
+        "path": [
+          "groups",
+          "calls1"
+        ]
+      }
+    ],
+    "why": "先跑慢版本再跑快版本，设备温度和调度会随时间漂移。",
+    "change": "安排四次 40 轮运行，单图采用 link 和 4 个读取线程，基线在 CPU 做 FP32 递归。按配置分别合并。",
+    "verify": "核对两边各 80 次正式请求，分别报告总 token 除总耗时与逐请求中位数。",
+    "reason": "单图提高 Decode 吞吐。这批 Prefill 虽用同一份图却出现下降，需要单独排查。",
+    "risk": "两者还有状态精度和读取策略差异。加权值受慢轮影响，不能把全额收益归给一次合图。",
+    "question": "阶段切换省时能当稳定 Decode 加速吗？",
+    "answer": "不能。切换发生一次，稳定逐步生成发生多次，需分别计时。",
+    "next": "固定反馈方式并交错交换顺序，记录每轮温度和频率状态。"
+  },
+  {
+    "id": "DEC-006",
+    "title": "固定历史复测状态与重建包",
+    "group": "Decode 与运行时",
+    "stage": "replay",
+    "decision": "use",
+    "aliases": [
+      "teacher_delta",
+      "logits",
+      "rebuild"
+    ],
+    "commit": "ae107ec",
+    "files": {
+      "vision/src/teacher_delta.py": "先保存当前完整词表，再回灌同一个指定 ID。",
+      "vision/src/report_delta.py": "比对共同 top-1、完整词表和 FP32 参照。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "19 图与 1 图对照及复测",
+        "fields": [
+          "evaluated",
+          "common_top1",
+          "identical_logits",
+          "fp32_hits",
+          "retest_top1",
+          "retest_identical_logits"
+        ],
+        "path": [
+          "quality"
+        ]
+      },
+      {
+        "file": "vision/evidence/power_delta/power_delta.json",
+        "label": "重建包核对",
+        "fields": [
+          "audit",
+          "image"
+        ],
+        "path": [
+          "verification",
+          "matching_logits_of_9",
+          "20261225_113026_983533/b1"
+        ]
+      }
+    ],
+    "why": "一处自由生成分叉会让后面的输入不同，难以定位递归改动的影响。",
+    "change": "用独立诊断入口回灌相同历史，保存 INT16 词表，比较 19 图和单图，再对单图重复执行。",
+    "verify": "检查 185 个位置共同 top-1、整份 logits 相同个数和各自对 FP32 命中数。将复测与跨算法比较分列。",
+    "reason": "两种 Decode 的首选 ID 在这些位置一致，但完整词表多数有数值差异。重建包另抽 9 个位置。",
+    "risk": "教学回放不计入速度，样本命中也不能代表通用问答准确率。",
+    "question": "共同 top-1 全部一致是否说明 FP32 全部命中？",
+    "answer": "两个量化版本可以在同一位置给出相同的错误答案。",
+    "next": "对新状态布局加长非重复序列，先保存分叉前一帧状态。",
+    "related": [
+      "PRE-006"
+    ]
+  }
+]

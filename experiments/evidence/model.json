@@ -1,0 +1,11 @@
+{
+  "repo": "Qwen/Qwen3.5-0.8B",
+  "revision": "2fc06364715b967f1860aea9cf38778875588b17",
+  "hidden_size": 1024,
+  "num_hidden_layers": 24,
+  "linear_key_head_dim": 128,
+  "linear_value_head_dim": 128,
+  "linear_conv_kernel_dim": 4,
+  "linear": 18,
+  "full": 6
+}

@@ -1,0 +1,917 @@
+[
+  {
+    "id": "FUS-001",
+    "title": "把因果 Conv1D 展成基础算子",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "fusion_c",
+      "只合",
+      "C"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+      "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+      "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。",
+      "cli192/runtime/cache.h": "按真实输入长度更新历史和 KV。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "同构对照",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_base"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "只合 C",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_c"
+        }
+      }
+    ],
+    "why": "Conv1D 原来在 CPU，图外往返主要拖慢 128t。",
+    "change": "在 C 图把三帧输入历史与当前块拼接，按偏移切片，依次四次按通道乘、三次加和 SiLU。历史只写最后三帧有效原始 INT16 QKV。",
+    "verify": "单次提交仍会包含图内投影。比较同批样本前，先排除预热并确认 128 个有效位置和额外 32 步。",
+    "reason": "同批 Prefill 提高，调用还是 70。卷积并入已有 C 图，未消掉其他图边界。",
+    "risk": "此版仍由 CPU 持有线性状态，可继续合图但必须保留状态同步。",
+    "question": "为什么补位帧不能写入历史？",
+    "answer": "补位并非真实 token，会顶替最后三帧并破坏下一块卷积。",
+    "next": "选择成对开关做消融，然后比三项合并。",
+    "related": [
+      "FUS-004"
+    ]
+  },
+  {
+    "id": "FUS-002",
+    "title": "把 Linear 输出投影、残差和 MLP 合在一起",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "fusion_p",
+      "只合",
+      "P"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+      "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+      "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。",
+      "cli192/runtime/cache.h": "按真实输入长度更新历史和 KV。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "同构对照",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_base"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "只合 P",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_p"
+        }
+      }
+    ],
+    "why": "18 个 Linear 层在输出投影和 MLP 之间存在一次可消除的边界。",
+    "change": "将 W4 输出投影、残差、RMSNorm、MLP 和最终残差串接，保留 CPU 的 FP32 矩阵状态。",
+    "verify": "单次提交仍会包含图内投影。比较同批样本前，先排除预热并确认 128 个有效位置和额外 32 步。",
+    "reason": "70 次减去 18 次，实测 52 次，Decode 提升。",
+    "risk": "此版仍由 CPU 持有线性状态，可继续合图但必须保留状态同步。",
+    "question": "一次能省几个提交？",
+    "answer": "每个 Linear 层省一次，18 层共 18 次。",
+    "next": "选择成对开关做消融，然后比三项合并。",
+    "related": [
+      "FUS-004"
+    ]
+  },
+  {
+    "id": "FUS-003",
+    "title": "把 Full Attention 和 MLP 接成一张图",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "fusion_f",
+      "只合",
+      "F"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+      "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+      "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。",
+      "cli192/runtime/cache.h": "按真实输入长度更新历史和 KV。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "同构对照",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_base"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "只合 F",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_f"
+        }
+      }
+    ],
+    "why": "已有 GQA 图，紧随其后的残差与 MLP 可放在同一图。",
+    "change": "以输出投影为入口，接残差、归一化、门控 MLP 及最终残差。保持 2 个 KV 头和动态掩码的数据契约。",
+    "verify": "单次提交仍会包含图内投影。比较同批样本前，先排除预热并确认 128 个有效位置和额外 32 步。",
+    "reason": "70 次减去 6 次，实测 64 次。",
+    "risk": "此版仍由 CPU 持有线性状态，可继续合图但必须保留状态同步。",
+    "question": "为何两类融合各只省一次？",
+    "answer": "每次都是把一对顺序相邻的提交合为一个，具体节省由层数决定。",
+    "next": "选择成对开关做消融，然后比三项合并。",
+    "related": [
+      "FUS-004"
+    ]
+  },
+  {
+    "id": "FUS-004",
+    "title": "三项融合后复算 46 次调用",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "C",
+      "P",
+      "F",
+      "46",
+      "fusion_cf",
+      "fusion_cp",
+      "fusion_pf",
+      "fusion"
+    ],
+    "commit": "ff68608",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+      "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+      "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fusion_base",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_base"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fusion_cf",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_cf"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fusion_cp",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_cp"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fusion_pf",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_pf"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fusion",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "正式同文 gqa",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "gqa"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "正式同文三项合并",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "fusion"
+        }
+      }
+    ],
+    "why": "组合实验能验证图边界是否按预期减少，也能看到 Prefill 和 Decode 的不同收益。",
+    "change": "对照 C+F、C+P、P+F 和 C+P+F。全合并时每 Linear 两次，Full 每层一次，词表再四次。",
+    "verify": "先对比同一套 C/P/F 消融，再看独立交错 12 样本正式批次。两批各自比较。",
+    "reason": "18×2 + 6 + 4 = 46。Conv 主要改善 Prefill，P 与 F 直接减少提交。",
+    "risk": "部分分组负载和启动次序不同。不要混用正式、消融和跨版本平均。",
+    "question": "P+F 已是 46，为什么还保留 C？",
+    "answer": "C 仍能省 CPU 卷积和中间搬运，主要在 Prefill 体现。",
+    "next": "将剩余边界按 CPU 递归位置画出，再尝试跨层。",
+    "related": [
+      "FUS-005",
+      "FUS-006"
+    ]
+  },
+  {
+    "id": "FUS-005",
+    "title": "保留 FP32 主残差的对照",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "baseline",
+    "aliases": [
+      "fusion_master",
+      "master",
+      "FP32",
+      "residual"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "master 将两支 INT16 输出给 CPU 累加，图内残差继续服务归一化。",
+      "cli192/runtime/chain.h": "追踪残差跨图的走向。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "图内残差",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "FP32 主残差",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "ablate",
+          "variant": "fusion_master"
+        }
+      }
+    ],
+    "why": "残差在图内和 CPU 使用的精度与传输路径不同，可能影响质量和速度。",
+    "change": "保留一条单独的主残差路径，在 CPU 汇总到 FP32，同时保留图内用于归一化的那一条。保持 46 次边界。",
+    "verify": "单次提交仍会包含图内投影。比较同批样本前，先排除预热并确认 128 个有效位置和额外 32 步。",
+    "reason": "固定短测中两版调用数相同，主残差版未显示吞吐优势。",
+    "risk": "不能仅凭速度判断长期精度是否更稳定。",
+    "question": "切换残差精度后应该首先查看哪里？",
+    "answer": "逐层比较残差与归一化输入，再在相同历史上判断词表差异。",
+    "next": "仅在长上下文出现残差误差迹象时，以同图、同校准复测。"
+  },
+  {
+    "id": "FUS-006",
+    "title": "按 CPU 递归边界跨层合成 20 次",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "chain",
+      "gate",
+      "fast",
+      "opt20",
+      "20"
+    ],
+    "commit": "18bdaa1",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_chain.py": "从递归结果开始，接门控、P、可选 F 与下一层 C。词表头暂独立。",
+      "cli192/runtime/chain.h": "串接 18 个段和首投影，读取各层独立状态。",
+      "cli192/tools/prepare_chain.py": "生成静态条目与词表头清单。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "chain",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "chain"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "gate",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "gate"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fast",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "fast"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "正式 opt20",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "opt20"
+        }
+      }
+    ],
+    "why": "46 次切分仍在多个无 CPU 依赖的中间节点结束，可以合并到下一处真正的状态边界。",
+    "change": "前置一张投影，CPU 完成当前层递归后，下一张接门控、输出投影、残差、MLP、可选 Full Attention 和下一 Linear 投影。词表单独一次。",
+    "verify": "逐套检查 chain、gate、fast 的图切点和线程差别，再核对 opt20 的正式数据。",
+    "reason": "20 次保留 18 次 CPU 状态依赖，并减少了多张只传中间值的图。",
+    "risk": "chain、gate、fast 的差额还含线程和门控路径，不能用一个百分比代表所有单项收益。",
+    "question": "为什么 CPU 递归不能通过静态链接而自动消失？",
+    "answer": "每段输出必须成为下一次状态更新的输入。CPU 算法仍在图外，需要完成并返回。",
+    "next": "先合并末段词表，再评估递归状态入图。",
+    "related": [
+      "FUS-007",
+      "DEC-001"
+    ]
+  },
+  {
+    "id": "FUS-007",
+    "title": "将词表头合入末段减少最后一次提交",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "opt19",
+      "compact",
+      "tuned19",
+      "19",
+      "head"
+    ],
+    "commit": "08e9cbb",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_chain.py": "SelectLast 选最后有效行，final 接输出归一化与词表头。",
+      "cli192/runtime/chain.h": "Q35_FINAL 走末段直接取词。",
+      "cli192/tools/prepare_chain.py": "compact 对 128t 和 1t 分别生成 19 张。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "早期 compact",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "compact"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "opt20",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "opt20"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "opt19",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "opt19"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "opttuned",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "opttuned"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "tuned19",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "formal",
+          "variant": "tuned19"
+        }
+      }
+    ],
+    "why": "共享的独立词表头增加一次提交。两种形状各嵌一份可以少一次调用，但会多用存储。",
+    "change": "合入最终归一化、最后有效行和词表投影。首投影+18 段形成 19 次。分别保存 128t 与 1t 图。",
+    "verify": "对照相同量化水平的 20 次与 19 次，连同体积、首 ID 和多块输入一起看。",
+    "reason": "tuned19 用空间换提交与首段用时。空间优先仍可选 opttuned。",
+    "risk": "38 张图约 771.12 MB，39 张的 20 版约 641.45 MB。非末尾 Prefill 块也计算词表。",
+    "question": "为何图数少了，包反而变大？",
+    "answer": "独立词表头原本可以跨两个形状共享，合入后在两张静态末段里各占一份。",
+    "next": "先考虑缓存复用或跳过非末块词表，再比较整机收益。"
+  },
+  {
+    "id": "FUS-008",
+    "title": "将缓冲复用、状态布局和线程拆开测",
+    "group": "语言合图与调用开销",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "optshare",
+      "opttile",
+      "opt8",
+      "Q35_SHARED",
+      "Q35_TILE",
+      "Q35_EIGHT"
+    ],
+    "commit": "08e9cbb",
+    "files": {
+      "cli192/runtime/backend.h": "共享部分 IOBuffer，仍按层管理 KV。",
+      "cli192/runtime/state.h": "按 32 列存 FP32 状态，读取连续工作集。",
+      "cli192/runtime/pool.h": "Prefill 跨头并行而 Decode 默认单线程。",
+      "cli192/runtime/chain.h": "按阶段连接残差和位置数据。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "fast",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "fast"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "optshare",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "optshare"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "opttile",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "opttile"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "opt8",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "opt8"
+        }
+      },
+      {
+        "file": "experiments/evidence/fusion.csv",
+        "label": "opt20",
+        "fields": [
+          "samples",
+          "per_step",
+          "pre_tps",
+          "dec_tps",
+          "pre_calls",
+          "dec_calls"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "opt20"
+        }
+      },
+      {
+        "file": "experiments/evidence/threads.csv",
+        "label": "1-1",
+        "fields": [
+          "samples",
+          "pre_threads",
+          "dec_threads",
+          "pre_tps",
+          "dec_tps"
+        ],
+        "where": {
+          "variant": "1-1"
+        }
+      },
+      {
+        "file": "experiments/evidence/threads.csv",
+        "label": "4-1",
+        "fields": [
+          "samples",
+          "pre_threads",
+          "dec_threads",
+          "pre_tps",
+          "dec_tps"
+        ],
+        "where": {
+          "variant": "4-1"
+        }
+      },
+      {
+        "file": "experiments/evidence/threads.csv",
+        "label": "4-4",
+        "fields": [
+          "samples",
+          "pre_threads",
+          "dec_threads",
+          "pre_tps",
+          "dec_tps"
+        ],
+        "where": {
+          "variant": "4-4"
+        }
+      },
+      {
+        "file": "experiments/evidence/threads.csv",
+        "label": "8-1",
+        "fields": [
+          "samples",
+          "pre_threads",
+          "dec_threads",
+          "pre_tps",
+          "dec_tps"
+        ],
+        "where": {
+          "variant": "8-1"
+        }
+      }
+    ],
+    "why": "跨层以后 CPU 递归和同步开销占比提高。一次同时加三个开关会看不清各自影响。",
+    "change": "固定 gate+pool 基线，分别启用缓冲共享、状态预排布和 8 线程 Prefill，再看组合配置。单独改变 Decode 线程数。",
+    "verify": "比较同一组配置的速度与线程数。看首后阶段切换和整机两项计时。",
+    "reason": "Prefill 对线程更敏感，短 Decode 通常不能摊平额外工作线程。保留实际 8/1 对照。",
+    "risk": "IOBuffer 共享不涉及 extract-shared 权重。更换设备或调度策略时需要重新测量。",
+    "question": "为何线程越多 Decode 可能越慢？",
+    "answer": "每步状态量较小，唤醒、屏障和竞争会占更多比例。",
+    "next": "按真实负载单独扫线程数，固定起始温度并记录慢轮。",
+    "related": [
+      "CPU-001",
+      "DEC-004",
+      "FUS-010"
+    ]
+  },
+  {
+    "id": "FUS-009",
+    "title": "重校准 124 个语言投影并复核固定历史",
+    "group": "语言合图与调用开销",
+    "stage": "replay",
+    "decision": "use",
+    "aliases": [
+      "tuned",
+      "opttuned",
+      "tuned19",
+      "124",
+      "GPTQ"
+    ],
+    "commit": "08e9cbb",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_calibrate.py": "逐输出通道裁剪与误差补偿，保留 INT16 激活参数。",
+      "cli192/tools/tuned19.sh": "重建带末段词表头的两个静态形状。",
+      "sdk342/scripts/calibration.py": "生成中英文校准和评估输入。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/teacher.json",
+        "label": "opt19 long",
+        "fields": [
+          "positions",
+          "matches",
+          "mean_kl",
+          "min_cosine"
+        ],
+        "where": {
+          "baseline": "reference",
+          "variant": "opt19",
+          "suite": "long"
+        }
+      },
+      {
+        "file": "experiments/evidence/teacher.json",
+        "label": "opt19 short",
+        "fields": [
+          "positions",
+          "matches",
+          "mean_kl",
+          "min_cosine"
+        ],
+        "where": {
+          "baseline": "reference",
+          "variant": "opt19",
+          "suite": "short"
+        }
+      },
+      {
+        "file": "experiments/evidence/teacher.json",
+        "label": "tuned19 long",
+        "fields": [
+          "positions",
+          "matches",
+          "mean_kl",
+          "min_cosine"
+        ],
+        "where": {
+          "baseline": "reference",
+          "variant": "tuned19",
+          "suite": "long"
+        }
+      },
+      {
+        "file": "experiments/evidence/teacher.json",
+        "label": "tuned19 short",
+        "fields": [
+          "positions",
+          "matches",
+          "mean_kl",
+          "min_cosine"
+        ],
+        "where": {
+          "baseline": "reference",
+          "variant": "tuned19",
+          "suite": "short"
+        }
+      }
+    ],
+    "why": "减少调用不一定能修复 W4 误差，需在同图与原量化的基础上观察质量。",
+    "change": "采集 32 组中英文提示共约 2218 token，对 124 个矩阵逐通道拟合。保留输入输出尺度，限制重新打包的边界。",
+    "verify": "固定原始历史，对 FP32 的每步首选 ID、KL 和最小余弦分别汇总。再用独立正式日志检查速度。",
+    "reason": "长题和短题的首选 ID 命中与 KL 均改善，长题最小余弦却略降。",
+    "risk": "少量参考题不代表通用准确率。与 20 次版选型时还要比较体积和稳态。",
+    "question": "为何要留最差位置？",
+    "answer": "均值改善时仍可能出现局部退步。接近的候选词可能在一个位置交换。",
+    "next": "加入不同语言、长上下文和未见模板，再按任务报告实际错误。",
+    "related": [
+      "FUS-007",
+      "PRE-006"
+    ]
+  },
+  {
+    "id": "FUS-010",
+    "title": "拒绝未通过加载的静态共享权重",
+    "group": "语言合图与调用开销",
+    "stage": "load",
+    "decision": "reject",
+    "aliases": [
+      "shared19",
+      "extract-shared",
+      "fd=-1"
+    ],
+    "commit": "ff68608",
+    "files": {
+      "changes/cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp.json": "跟踪模型二进制和缓冲传给 uSDK。",
+      "cli192/tools/build.sh": "核对实际链接的 runtime 与适配器版本。",
+      "experiments/evidence/faults.json": "保留两个真实入口的首条错误，原日志仍在 Fusion/experimental。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/faults.json",
+        "label": "加载故障",
+        "fields": [
+          "main",
+          "runtime"
+        ],
+        "path": [
+          "shared"
+        ]
+      }
+    ],
+    "why": "19 次版中有重复词表权重，尝试在文件间共享以缩小包体。",
+    "change": "将共享权重的 DLA 和其关联数据作为独立候选，在原版 main 和备用加载路径中试跑。保留原工件。",
+    "verify": "先核对 NP8 库加载和执行器获得的有效句柄。两个 smoke 日志无完成记录，因此不做速度统计。",
+    "reason": "共享版加载失败。正式包保留独立权重数据。",
+    "risk": "文件更小不能证明可用，运行时能否正确共享需要同版 SDK 接口支持。",
+    "question": "为什么 optshare 的成功不能复用到这里？",
+    "answer": "它复用的是运行时 IO，不是多份模型之间的静态权重。",
+    "next": "只有更新并验证同版模型加载契约后才重试。",
+    "related": [
+      "FUS-007",
+      "FUS-008"
+    ]
+  }
+]

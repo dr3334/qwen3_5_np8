@@ -1,0 +1,2088 @@
+[
+  {
+    "id": "GDN-000",
+    "title": "直接双向广播为什么会破坏状态",
+    "group": "GDN 原理",
+    "stage": "layer",
+    "decision": "reject",
+    "aliases": [
+      "step0",
+      "broadcast",
+      "双向广播",
+      "Mul"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "在 DeltaStep.forward 找到衰减、外积和 Q 读出。保留 bmm 与 tile 两条路径。",
+      "vision/src/align_recurrent.py": "按端口核对同一输入下的主机值和 Titan 1 输出。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "残差 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "step0",
+          "port": 0
+        }
+      },
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "状态 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "step0",
+          "port": 1
+        }
+      }
+    ],
+    "why": "外积两侧分别为 16×128×1 和 16×1×128。两条轴都需要广播。",
+    "change": "从初版 K 列乘 Δ 行开始，保存每个端口，先用 v2 的 BMM 获得可信参照，再用 v40 的显式 Tile 消去一条广播轴。",
+    "verify": "比对同一真实输入的 0 号残差和 1 号状态端口。主机、编译成功与真机数值分别判定。",
+    "reason": "状态与主机偏差明显。该图不用于后续多步推理。",
+    "risk": "只对这次 NP8 编译和输入成立，不能据此推断所有 Mul 都有缺陷。",
+    "question": "为什么一次 ID 正确仍要保存状态？",
+    "answer": "当前 argmax 可能对局部误差不敏感，递归矩阵会继续影响后续 token。",
+    "next": "若更换布局，用非对称矩阵比较逐端口数值，再回灌多步。",
+    "related": [
+      "GDN-002",
+      "GDN-027",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-001",
+    "title": "展平衰减与直接广播",
+    "group": "递归基础变体",
+    "stage": "model",
+    "decision": "reject",
+    "aliases": [
+      "v1",
+      "flatten"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v1 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/faults.json",
+        "label": "混合链路生成 ID",
+        "fields": [
+          "v1_second",
+          "v2_second"
+        ],
+        "path": [
+          "trace"
+        ]
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v1",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v1"
+        }
+      }
+    ],
+    "why": "广播错误可能来自衰减，也可能来自写入外积。只展平衰减，观察第一层写回的 S′ 能否恢复。",
+    "change": "展平 S 的后两维，对每个头乘一个 α，再恢复 16×128×128。外积仍用两个单维展开的乘法。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `1`。编译记录在同目录的 `logs/v1.compile`。对比 var1 和 var2 的 trace.log，均仅替换第一层递归，其余 17 层在 CPU。",
+    "reason": "衰减变成二维乘法后，外积仍会同时扩两个轴。",
+    "risk": "此处是混合链路的输出诊断，没有 v1 单层余弦和全图性能结论。",
+    "question": "只改衰减能排除外积错误吗？",
+    "answer": "不能。第 2 个 ID 已偏离 v2，对照 v3 保留同样的展平，只替换外积。",
+    "next": "修复后先比逐头状态，再做多步固定历史回灌。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#1"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-002",
+    "title": "用 BMM 得到可信的外积",
+    "group": "递归基础变体",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v2",
+      "bmm"
+    ],
+    "commit": "775cc16",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "kernel=bmm 对照路径。",
+      "experiments/evidence/variants.json": "按 v2 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。",
+      "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v2",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v2"
+        }
+      },
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "状态 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "var2",
+          "port": 1
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v2",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v2"
+        }
+      }
+    ],
+    "why": "先建立可信对照。把列向量和行向量相乘写成矩阵乘法，可以避开同时扩展两条轴的广播。",
+    "change": "把 K 转成 16×128×1，把 Δ 保持在 16×1×128，用批量矩阵乘法得到每头的 128×128 更新。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `2`。编译记录在同目录的 `logs/v2.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "同一输入的状态与主机高度一致。后续回放以它的板端 trace 作参照。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么 v2 的回放状态余弦正好等于 1？",
+    "answer": "回放参照来自同一个 v2。另查 var2 对主机的余弦，才有独立的正确性证据。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#2"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-003",
+    "title": "展平衰减后使用 BMM 外积",
+    "group": "递归基础变体",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v3",
+      "flatten",
+      "bmm"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v3 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "状态 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "var3",
+          "port": 1
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v3",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v3"
+        }
+      }
+    ],
+    "why": "v2 已换成矩阵乘法。保留外积实现，单独改变衰减布局，检查主机与板端误差是否随之改变。",
+    "change": "沿用 v1 的二维衰减，把外积切换成 v2 的 BMM。其余 K 和 Q 缩并维度保持不变。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `3`。编译记录在同目录的 `logs/v3.compile`。检查 broadcast.csv 的 var3，只将对应层的结果与主机比较。",
+    "reason": "和 v2 对主机的状态误差相同，说明这组输入上展平并非必要条件。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "怎样单独评价展平？",
+    "answer": "比较 v2 和 v3，让外积都使用 BMM。v1 与 v2 同时改动两项。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#3"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-004",
+    "title": "用逐项乘加计算 K 投影",
+    "group": "递归基础变体",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v4",
+      "reduce_k"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v4 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v4",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v4"
+        }
+      }
+    ],
+    "why": "K 只需要一行投影。试着用逐项乘法和归约代替一次矩阵乘法，观察 NCC 能否生成计划。",
+    "change": "将 kA 改成 K 列与 A 逐项相乘后沿行求和，更新仍写成双向广播 Mul。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `4`。编译记录在同目录的 `logs/v4.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "执行计划报不兼容的两路输入，无法把故障单独归因给求和。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "怎样把 K 投影和外积拆开检查？",
+    "answer": "用 v43 的显式 K 求和与 Tile 外积，再对比 v40。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#4"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-007",
+    "title": "展平衰减、显式 K 求和与 BMM",
+    "group": "递归基础变体",
+    "stage": "compile",
+    "decision": "defer",
+    "aliases": [
+      "v7",
+      "reduce_k",
+      "bmm"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v7 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v7",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v7"
+        }
+      }
+    ],
+    "why": "v4 的投影与广播同时出现在失败图中。改用 BMM 外积后，先检查能否编译。",
+    "change": "组合三个开关，衰减展平、K 逐项归约、外积使用 BMM。Q 读取新状态。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `7`。编译记录在同目录的 `logs/v7.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "留有单层 DLA，归档两批回放均未找到 v7，不能判断其时延。",
+    "risk": "当前范围仅到编译，不能推断运行正确性。",
+    "question": "存在 DLA 能否说明状态正确？",
+    "answer": "只能说明生成了工件。还需要同输入状态比较、多步回灌和设备计时。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#7"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-012",
+    "title": "同时展开 K 和 Q 的求和",
+    "group": "递归基础变体",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v12",
+      "reduce_kq"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v12 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v12",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v12"
+        }
+      }
+    ],
+    "why": "K 和 Q 都可以写成按行加权求和。将两次矩阵乘法都展开，检查执行计划是否接受其余广播。",
+    "change": "将 K、Q 两次投影都换成逐项乘与归约，外积保留直接广播。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `12`。编译记录在同目录的 `logs/v12.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "当前图无法生成计划，可从 v42 的已编译 Tile 版本分离变量。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "哪个维度需要保留？",
+    "answer": "对 key 轴求和时保留长度 1，得到每头 1×128 的 value 向量。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#12"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-015",
+    "title": "双归约与 BMM 外积组合",
+    "group": "递归基础变体",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v15",
+      "reduce_kq",
+      "bmm"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v15 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。",
+      "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v15",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v15"
+        }
+      },
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "状态 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "var15",
+          "port": 1
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v15",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v15"
+        }
+      }
+    ],
+    "why": "用 BMM 外积隔离双向广播，再看两次显式归约是否有利于首层时延。",
+    "change": "衰减先展平，K 和 Q 均用逐项乘加求和，外积交给 BMM，Q 最后读取新状态。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `15`。编译记录在同目录的 `logs/v15.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "板端状态对齐，首批中位耗时高于 v2。单次比较不足以判断哪项改动导致差异。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "和 v12 有哪两处差异？",
+    "answer": "增加展平衰减，也换成了 BMM 外积，不能当单因素实验。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "make.py#15"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-016",
+    "title": "联合 K/Q 投影与 BMM 外积",
+    "group": "递归基础变体",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v16",
+      "paired_bmm"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v16 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。",
+      "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v16",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v16"
+        }
+      },
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "状态 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "var16",
+          "port": 1
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v16",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v16"
+        }
+      }
+    ],
+    "why": "标准路径先投影 K，更新 S 后再投影 Q。用旧状态一次取出两行，推导如何补上本步写入对输出的影响。",
+    "change": "先算 A=αS。将 K、Q 沿行拼成每头 2×128，一次计算两行投影。用第二行加 (q·k)Δ 得到输出，外积仍走 BMM。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `16`。编译记录在同目录的 `logs/v16.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "首层状态对齐。与同批 v21 对比，保留配对方式并更换外积后耗时明显降低。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "配对之后为什么还可能慢？",
+    "answer": "K=1 的外积仍要走一次矩阵乘。少一个投影调用无法保证整层的执行计划变短。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "make.py#16"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-017",
+    "title": "联合投影前展平衰减",
+    "group": "递归基础变体",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v17",
+      "paired_flatten"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v17 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/broadcast.csv",
+        "label": "状态 对主机",
+        "fields": [
+          "cosine",
+          "rmse",
+          "maximum_error"
+        ],
+        "where": {
+          "case": "var17",
+          "port": 1
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v17",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v17"
+        }
+      }
+    ],
+    "why": "联合投影需要读完整衰减矩阵。保留配对计算，只改变衰减的乘法布局。",
+    "change": "把 A 写成按头展平后乘 α，再将 K 和 Q 拼成两行乘 A，更新使用 BMM。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/make.py` 查编号 `17`。编译记录在同目录的 `logs/v17.compile`。检查 broadcast.csv 的 var17，只将对应层的结果与主机比较。",
+    "reason": "有首层逐端口对照，缺少同批 41 轮时延，保留为投影布局对照。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么不能引用 v16 耗时？",
+    "answer": "投影前的形状路径不同，生成的图和执行时间要独立记录。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "make.py#17"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-020",
+    "title": "利用 A−A 扩展写入向量",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v20",
+      "cancel_a"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v20 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v20",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v20"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v20",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v20"
+        }
+      }
+    ],
+    "why": "Δ 的行数为 1。借助与状态同形的零矩阵将它展开，检查编译器是否能处理这种写法。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。将 Δ 加到 A−A 上，再乘 K 列。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `20`。编译记录在同目录的 `logs/v20.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "额外读 A 在图上可见，编译器也可能消去零项。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "A−A 一定为零吗？",
+    "answer": "对有限数成立。包含无穷大时会出现 NaN，应先检查状态范围。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#20"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-021",
+    "title": "联合 K/Q 读取衰减状态与 Tile 外积",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "candidate",
+    "aliases": [
+      "v21",
+      "paired",
+      "paired_tile"
+    ],
+    "commit": "775cc16",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "kernel=paired 先衰减再合并 K/Q，Δ 走 repeat。",
+      "experiments/evidence/variants.json": "按 v21 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v21",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v21"
+        }
+      },
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v21",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v21"
+        }
+      },
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v40",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v40"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v21",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v21"
+        }
+      }
+    ],
+    "why": "更新后的状态要参与下一步。能否把 K 和 Q 对旧状态的两次读出合并，同时算对本步输出和下一步状态？",
+    "change": "先生成 A=αS，再拼接 K、Q，一次 BMM 得到 kA 和 qA。令 Δ=β(v−kA)，计算 y=qA+(q·k)Δ 和 S′=A+kᵀΔ。显式将 Δ 复制到 128 行后乘 K 列。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `21`。编译记录在同目录的 `logs/v21.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "第二批与 v40 同场，中位时延少约 1.64%。未找到当时未继续采用的原因，也没有 18 层同算法实测。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "它实现了先读原始 S 再乘 α 吗？",
+    "answer": "这里先生成 A。先读 S 的式子见 GDN-100。两者代数等价，舍入和实际内存访问需要分别证明。",
+    "next": "先对同一批真实输入复核多步状态，再适配 18 层图。当前 128t 单图入口仅接受 tile，需单独处理这一限制。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#21"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-040",
+      "GDN-100",
+      "DEC-001"
+    ]
+  },
+  {
+    "id": "GDN-022",
+    "title": "用常量零矩阵展开 Δ",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v22",
+      "zeros_like"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v22 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v22",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v22"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v22",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v22"
+        }
+      }
+    ],
+    "why": "v20 的零矩阵依赖 A。改用常量，观察省去这条数据依赖后时延是否降低。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。将每头 Δ 与 zeros_like(A) 相加后再乘 K 列。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `22`。编译记录在同目录的 `logs/v22.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "状态与 v2 对齐，但同批中位时延较 v21 高。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "零矩阵会免费消失吗？",
+    "answer": "要看转换和执行计划。常量表可能进入文件，比较 v21 与 v22 的 DLA 字节数。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#22"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-023",
+    "title": "沿行拼接 128 份 Δ",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v23",
+      "cat128"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v23 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v23",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v23"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v23",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v23"
+        }
+      }
+    ],
+    "why": "将同一向量拼接 128 次能得到与 Tile 相同的形状。需要用同一组输入比较两种实现。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。把同一个 Δ 用 Concat 沿行拼接 128 次，替代显式 repeat。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `23`。编译记录在同目录的 `logs/v23.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "首层状态通过本次对照，时延高于同批 v21。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么也要记录编译结果？",
+    "answer": "Concat 的输入数量和中间张量会影响图大小及排布，不能只算乘加次数。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#23"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-024",
+    "title": "在头轴外增加一维",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "candidate",
+    "aliases": [
+      "v24",
+      "reshape_outer"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v24 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v24",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v24"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v24",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v24"
+        }
+      }
+    ],
+    "why": "外积乘法对两条轴同时广播。增加单维，检查布局变化会不会影响执行器读取的元素。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。把 K 列与 Δ 分别改成 1×16×128×1 和 1×16×1×128，计算后恢复三维。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `24`。编译记录在同目录的 `logs/v24.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "首批中位耗时略小于 v21，但第二批没有复测，缺少跨输入和整图证据。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么不根据几微秒差距换内核？",
+    "answer": "先比较两版在同一批重复运行的波动，再测 18 层和持续吞吐。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#24"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-025",
+    "title": "在每个头内插入单维",
+    "group": "联合投影与外积",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v25",
+      "reshape_inner"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v25 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v25",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v25"
+        }
+      }
+    ],
+    "why": "v24 在头轴外插入单维。这次把单维放到头轴里面，核对 NCC 是否仍能完成编译。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。将两个乘数改成 16×1×128×1、16×1×1×128，尝试切换广播布局。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `25`。编译记录在同目录的 `logs/v25.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "本次 NCC 命令收到 SIGSEGV，日志没有定位到底层算子原因。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "它和 v24 改了什么？",
+    "answer": "额外的 1 移到了头维之后，数学形状可广播，编译路径可能不同。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#25"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-026",
+    "title": "交换头轴后做广播",
+    "group": "联合投影与外积",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v26",
+      "permute"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v26 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v26",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v26"
+        }
+      }
+    ],
+    "why": "将头轴移到另一位置后，逻辑外积没有改变。检查编译器最终采用的输入形状。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。交换前两维，将头轴移到中间，乘法结束后再恢复。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `26`。编译记录在同目录的 `logs/v26.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "MDLA 计划报告两路形状不兼容。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "数学可广播能保证硬件支持吗？",
+    "answer": "不能。把报错中的两个形状和实际导出维序一起留下，才能复查限制。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#26"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-027",
+    "title": "按头切片后拼接更新",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "reject",
+    "aliases": [
+      "v27",
+      "split_heads"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v27 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v27",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v27"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v27",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v27"
+        }
+      }
+    ],
+    "why": "若逐头处理可以避开跨头广播，拼回的每个头也必须处在原来的位置。分别检查本步残差与写回状态。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。把 16 个头分别切为单头，分别乘 K 列与 Δ，再沿头维拼回去。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `27`。编译记录在同目录的 `logs/v27.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "当前残差接近 v2，状态余弦仅约 0.218。拒绝回灌。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么当前输出看上去还正确？",
+    "answer": "配对公式直接从 qA 和 Δ 得到 y，不需要再读取 S′。错误的状态会传给下一步。",
+    "next": "修复后先比逐头状态，再做多步固定历史回灌。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#27"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-028",
+    "title": "用最近邻复制 Δ",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v28",
+      "nearest"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v28 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v28",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v28"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v28",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v28"
+        }
+      }
+    ],
+    "why": "这里要把 Δ 原样复制到每一行。最近邻放大可以表达复制操作，需与显式 Tile 比较精度和时延。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。把 Δ 变为 1×16×1×128，再用最近邻插值扩成 128×128，恢复头维后乘 K。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `28`。编译记录在同目录的 `logs/v28.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "状态通过首层对照，但本批耗时高于 v21。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "最近邻在这里会混合数值吗？",
+    "answer": "只把同一行重复采样，不做加权平均。仍要量测布局转换和算子的代价。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#28"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-029",
+    "title": "每 16 行计算一次更新",
+    "group": "联合投影与外积",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v29",
+      "slice16"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v29 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v29",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v29"
+        }
+      }
+    ],
+    "why": "把 128 行切成小块，检查编译失败来自轴长度还是广播方式。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。把 key 的 128 行分成 8 段，每段与 Δ 相乘后按行连接。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `29`。编译记录在同目录的 `logs/v29.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "本次计划中 16 行的小块仍不支持这种广播。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "分小块就能去掉双向广播吗？",
+    "answer": "每段仍需要同时扩展行与列，只改变了一个轴的长度。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#29"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-030",
+    "title": "显式复制 K 列",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v30",
+      "tile_k"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v30 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v30",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v30"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v30",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v30"
+        }
+      }
+    ],
+    "why": "复制 K 列或复制 Δ 行都能形成外积。两者读写方向不同，应使用相同的状态和输入比较。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。改为把 K 列复制到 128 列，保留 Δ 的行广播。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `30`。编译记录在同目录的 `logs/v30.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "状态对齐，同批中位时延略高于复制 Δ 的 v21。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "与 v21 的操作量一样，耗时为什么可能不同？",
+    "answer": "复制方向决定连续读写和底层排布。需要结合生成计划或硬件计数验证。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#30"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-031",
+    "title": "先反向外积再转置",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "reject",
+    "aliases": [
+      "v31",
+      "transposed_outer"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v31 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v31",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v31"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v31",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v31"
+        }
+      }
+    ],
+    "why": "交换 K 和 Δ 再转置，结果仍为方阵。只比形状会漏掉行列含义交换的错误。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。将 K 排成一行，Δ 排成一列，先构造反向更新再交换最后两维。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `31`。编译记录在同目录的 `logs/v31.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "首层耗时低，状态余弦仅约 0.163。拒绝回灌。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "128×128 转置后形状没变，如何发现错位？",
+    "answer": "使用非对称的已知输入，逐元素核对状态，再回灌下一步。仅验维度会漏错。",
+    "next": "修复后先比逐头状态，再做多步固定历史回灌。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#31"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-032",
+    "title": "把头轴置于外积中间",
+    "group": "联合投影与外积",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v32",
+      "transpose_heads"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v32 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v32",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v32"
+        }
+      }
+    ],
+    "why": "把头轴放到外积两维之间，查看编译器是否仍将两个输入还原成原来的广播形式。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。将 K 变为 128×16×1，Δ 变为 1×16×128，更新后再交换前两维。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `32`。编译记录在同目录的 `logs/v32.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "编译器报告形状不兼容，和 v26 的底层输入维度相同。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "reshape 与 permute 一定得到不同的执行计划吗？",
+    "answer": "转换器可能得到相同的算子形状。先看编译日志再判断。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#32"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-033",
+    "title": "用 A 乘零再加 Δ",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v33",
+      "zero_a"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v33 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v33",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v33"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v33",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v33"
+        }
+      }
+    ],
+    "why": "用 A 乘零得到与状态同形的张量，再加 Δ。检查该表达式能否保留需要的布局。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。先算 A×0+Δ，再和 K 列相乘，避免直接双向广播。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `33`。编译记录在同目录的 `logs/v33.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "首层正确性接近 v2。未见优于显式 Tile 的整图证据。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为何这条路径可能受常量折叠影响？",
+    "answer": "编译器可能将乘零消去并改变广播路径，同一公式仍要逐版复查。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#33"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-034",
+    "title": "由原始状态 S−S 构造零矩阵",
+    "group": "联合投影与外积",
+    "stage": "compile",
+    "decision": "reject",
+    "aliases": [
+      "v34",
+      "cancel_s"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v34 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v34",
+        "fields": [
+          "result",
+          "diagnostic"
+        ],
+        "where": {
+          "name": "v34"
+        }
+      }
+    ],
+    "why": "用原始 S 构造零矩阵可去掉对衰减结果的依赖。先看新图能否生成可执行计划。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。先将 Δ 加到原始 S−S，再和 K 列相乘。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `34`。编译记录在同目录的 `logs/v34.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "NCC 收到 SIGSEGV。该次日志不足以确定是优化器、布局还是其他原因。",
+    "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+    "question": "与 v20 有什么不同？",
+    "answer": "零矩阵依赖原始 S，v20 依赖衰减后的 A。两者的张量生命周期不同。",
+    "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#34"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-035",
+    "title": "加入 10⁻¹² 的小量展开 Δ",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "defer",
+    "aliases": [
+      "v35",
+      "epsilon"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v35 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v35",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v35"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v35",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v35"
+        }
+      }
+    ],
+    "why": "微小偏移可能改变图优化结果。先检查该值在目标精度下是否能保留，再判断实验价值。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。给 Δ 加上与状态等大的 10⁻¹² 常量后乘 K 列。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `35`。编译记录在同目录的 `logs/v35.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "本输入状态对齐。该常量在 FP16 下可能舍入为零，缺少复用价值。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "小量为什么不能当作可靠的图结构约束？",
+    "answer": "常量可能在精度转换或常量折叠时消失，不能据此保证硬件执行路径。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#35"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-036",
+    "title": "外积加偏移后再补偿",
+    "group": "联合投影与外积",
+    "stage": "layer",
+    "decision": "defer",
+    "aliases": [
+      "v36",
+      "epsilon_cancel"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v36 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "首批 v36",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104539_088808",
+          "name": "v36"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v36",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v36"
+        }
+      }
+    ],
+    "why": "外积中增加偏移并在读出时补偿。数学等价仍需用逐元素结果检验，尤其关注半精度舍入。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。用 c=2⁻¹⁴，计算 Kᵀ(Δ+c)−Kᵀc，让展开在常量非零时发生。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `36`。编译记录在同目录的 `logs/v36.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "状态接近参照，抵消步骤会引入额外舍入。没有跨步证据。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "实数下相消在半精度里也精确吗？",
+    "answer": "中间结果各自舍入，不能假设再减一次可恢复每个低位。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#36"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-037",
+    "title": "外积探索中的 BMM 对照",
+    "group": "联合投影与外积",
+    "stage": "compile",
+    "decision": "defer",
+    "aliases": [
+      "v37",
+      "outer_bmm"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v37 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v37",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v37"
+        }
+      }
+    ],
+    "why": "同为 BMM 外积也可能有不同工件。先查本次编译指纹，再查对应回放记录。",
+    "change": "先用 [K,Q] 联合读取 A=αS，按 Δ=β(v−kA) 修正，再由 qA+(q·k)Δ 读出。配对投影后把外积切回 K=1 的 BMM。与 v16 具有相同核心数学式。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/outer.py` 查编号 `37`。编译记录在同目录的 `logs/v37.compile`。先检查是否生成 MDLA_5_0 的执行计划，再核对工件。",
+    "reason": "找到编译产物，没有这份工件的两批回放数据。",
+    "risk": "当前范围仅到编译，不能推断运行正确性。",
+    "question": "能直接把 v16 的结果写给 v37 吗？",
+    "answer": "只有比对图、工件哈希与输入后才能讨论复用。此处保留各自的实测范围。",
+    "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": true,
+      "decay_before_projection": true,
+      "legacy": "outer.py#37"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-040",
+    "title": "标准更新和 Tile 单向广播",
+    "group": "标准更新对照",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v40",
+      "tile",
+      "standard_tile"
+    ],
+    "commit": "775cc16",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "kernel=tile 的标准路径。",
+      "experiments/evidence/variants.json": "按 v40 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v40",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v40"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v40",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v40"
+        }
+      }
+    ],
+    "why": "用标准顺序先写 S′ 再读取 Q，以显式 Tile 处理外积，给联合投影提供同批对照。",
+    "change": "先算 A=αS 和 kA，把 Δ 沿行复制，用 K 列单向广播得到外积。先写 S′，再算 qS′。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/standard.py` 查编号 `40`。编译记录在同目录的 `logs/v40.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "正式 tile 使用同一计算顺序。这里的 v40 工件只做了首层对照，整图计时另见 DEC-001 和 PRE-004。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么 v40 不能填写 54.69 token/s？",
+    "answer": "v40 的计时对象是一个首层片段。整图包含 18 个递归层、6 个全注意力层和词表头，另有运行时开销。",
+    "next": "沿 DEC-001、PRE-004 查看整图与 CLI 的实际证据。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "standard.py#40"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-021",
+      "DEC-001",
+      "PRE-004"
+    ]
+  },
+  {
+    "id": "GDN-041",
+    "title": "标准更新改为复制 K 列",
+    "group": "标准更新对照",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v41",
+      "standard_tile_k"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v41 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v41",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v41"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v41",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v41"
+        }
+      }
+    ],
+    "why": "保持先写后读的顺序，改成复制 K 列，检查相同运算量下的时延。",
+    "change": "保留先更新、再读出的次序，显式复制 K 列，与 Δ 行相乘。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/standard.py` 查编号 `41`。编译记录在同目录的 `logs/v41.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "状态与 v40 接近，第二批中位耗时略高。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "和 v30 的核心差异是什么？",
+    "answer": "v30 联合计算 K/Q。v41 先更新状态，Q 再读新状态。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "standard.py#41"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-042",
+    "title": "标准 Tile 展开 K 与 Q 两次归约",
+    "group": "标准更新对照",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v42",
+      "standard_reduce_kq"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v42 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v42",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v42"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v42",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v42"
+        }
+      }
+    ],
+    "why": "固定 Tile 外积，将 K、Q 两次投影都改为显式求和。单独改变一次投影的对照见 v43 和 v45。",
+    "change": "把预测与读出都写成逐项相乘再对 key 轴求和。外积继续显式复制 Δ。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/standard.py` 查编号 `42`。编译记录在同目录的 `logs/v42.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "第二批状态接近参照，耗时与 v40 非常接近，未见可归因的整图优势。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "什么对照可以分清两次归约的影响？",
+    "answer": "分别看 v43 只改 K 和 v45 只改 Q，再同 v40 比较。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "standard.py#42"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-043",
+    "title": "标准 Tile 只展开 K 归约",
+    "group": "标准更新对照",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v43",
+      "standard_reduce_k"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v43 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v43",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v43"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v43",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v43"
+        }
+      }
+    ],
+    "why": "v4 的图包含双向广播，无法据此定位显式归约是否可行。这次固定 Tile，只改 K。",
+    "change": "将 kA 展开为 K 列乘 A 后求和。Q 对新状态仍用 BMM。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/standard.py` 查编号 `43`。编译记录在同目录的 `logs/v43.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "该图能生成计划，状态对齐。不能据 v4 的失败笼统否定显式 K 归约。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "为什么 v4 对照很重要？",
+    "answer": "两者有相同的显式 K 归约，外积广播方式不同。它们帮助缩小问题范围。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "standard.py#43"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-044",
+    "title": "标准更新用 A−A 展开 Δ",
+    "group": "标准更新对照",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v44",
+      "standard_cancel_a"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v44 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v44",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v44"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v44",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v44"
+        }
+      }
+    ],
+    "why": "标准读出仍需写回完整矩阵。用 A−A 展开 Δ，与同批显式 Tile 比较。",
+    "change": "K、Q 保留 BMM，外积通过 A−A 扩展 Δ。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/standard.py` 查编号 `44`。编译记录在同目录的 `logs/v44.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "同批耗时高于 v40，额外的零项也依赖 A。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "哪个配对实验有相同的外积写法？",
+    "answer": "v20。比较时还要注意两者分属不同回放批次。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "standard.py#44"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-045",
+    "title": "标准 Tile 只展开 Q 归约",
+    "group": "标准更新对照",
+    "stage": "layer",
+    "decision": "baseline",
+    "aliases": [
+      "v45",
+      "standard_reduce_q"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+      "experiments/evidence/variants.json": "按 v45 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+      "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+      "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/probes.json",
+        "label": "第二批 v45",
+        "fields": [
+          "median_ms",
+          "p95_ms",
+          "residual_cos",
+          "state_cos"
+        ],
+        "where": {
+          "run": "20261225_104653_629372",
+          "name": "v45"
+        }
+      },
+      {
+        "file": "experiments/evidence/variants.json",
+        "label": "NCC v45",
+        "fields": [
+          "result",
+          "bytes",
+          "steps"
+        ],
+        "where": {
+          "name": "v45"
+        }
+      }
+    ],
+    "why": "沿用标准写回方式，只把最后一次 Q 投影换成显式归约。检查状态和残差各自受到的影响。",
+    "change": "K 投影保留 BMM。对新状态将 Q 列乘后求和。",
+    "verify": "在 `/qwen3_5_np8/work/q35-p0p4/variants/standard.py` 查编号 `45`。编译记录在同目录的 `logs/v45.compile`。用 var2 的首层真实 trace 作为参照。每批独立预热 5 次、测量 41 次，按历史程序取排好序的第 21 和 39 个值。 原始回放位于 `outputs/PowerDelta192/diag`，按下方 run 和 name 查找。",
+    "reason": "该输入的状态与 v40 接近，但残差和耗时有细微差异。",
+    "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+    "question": "读出方式改变时为什么状态仍能对齐？",
+    "answer": "本步写入已在 Q 读出前完成。下一层的输入仍可能因 y 舍入变化。",
+    "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+    "algorithm": {
+      "paired_kq": false,
+      "decay_before_projection": true,
+      "legacy": "standard.py#45"
+    },
+    "precision": "W4A16 投影，FP16 状态端口",
+    "related": [
+      "GDN-000",
+      "GDN-040"
+    ]
+  },
+  {
+    "id": "GDN-100",
+    "title": "先投影原始 S，再对向量乘 α",
+    "group": "待验证方案",
+    "stage": "proposed",
+    "decision": "candidate",
+    "aliases": [
+      "paired_raw",
+      "raw",
+      "原始状态"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "拟扩展 DeltaStep.forward 的配对路径，当前分支没有这个内核。",
+      "vision/src/bench_delta.py": "编译、执行、打包选项需要共同核查。现有 paired 与本提案分开登记。"
+    },
+    "data": [],
+    "why": "v21 需要先得到完整的衰减矩阵 A。若先投影原始 S，可能减少临时张量。",
+    "change": "拟将 K、Q 两行与 S 相乘得到 u、w。再算 Δ=β(v−αu)，y=αw+(q·k)Δ，S′=αS+kᵀΔ。保留头分组、Q 的 16 倍缩放和门控补偿。",
+    "verify": "以 FP64 逐步公式对照现有 tile 和 paired。对同一批非零状态和连续输入检查 y、S′，然后看编译计划、首层真实回放、整图和内存计数。",
+    "reason": "目前仅有公式与对照思路，未生成对应的 DLA 或真机数据。",
+    "risk": "α 是每个头内共享的标量。舍入次序变化和中间张量物化可能抵消收益。",
+    "question": "能直接断言状态矩阵只读两遍、写一次吗？",
+    "answer": "不能。需要先确认编译器是否物化临时结果，再通过可用的硬件计数器或执行跟踪验证。",
+    "next": "在同批 v21 与 v40 参照下单独立项，先查每步状态误差，后测端到端速度。",
+    "related": [
+      "GDN-021",
+      "GDN-040"
+    ]
+  }
+]

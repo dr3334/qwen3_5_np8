@@ -1,0 +1,775 @@
+[
+  {
+    "id": "VIS-001",
+    "title": "让纯文本独立运行，按需开启视觉",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "vision=off",
+      "vision=on",
+      "off",
+      "on",
+      "纯文本"
+    ],
+    "commit": "4431309",
+    "files": {
+      "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+      "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+      "vision/src/package.py": "分开组织基础语言包和可选编码器。",
+      "cli192/runtime/q35_cli.h": "按开关接入请求内视觉处理。",
+      "sdk342/mtk_llm_sdk/models/llm/modeling_qwen35.py": "区分语言和视觉分段。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "off 0 图",
+        "fields": [
+          "text_tokens",
+          "image_tokens",
+          "vision_calls",
+          "vision_ms"
+        ],
+        "where": {
+          "precision": "off",
+          "profile": 0,
+          "group": "short"
+        }
+      },
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "cal4 1 图",
+        "fields": [
+          "text_tokens",
+          "image_tokens",
+          "vision_calls",
+          "vision_ms"
+        ],
+        "where": {
+          "precision": "cal4",
+          "profile": 1,
+          "group": "same_text"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "独立文本包",
+        "fields": [
+          "samples",
+          "image_tokens",
+          "vision_init_ms",
+          "vision_ms",
+          "prefill_tps",
+          "decode_tps"
+        ],
+        "where": {
+          "run": "20261225_133912_203614",
+          "log": "b1_30000_25000_0_run"
+        }
+      }
+    ],
+    "why": "纯文本不需要额外加载视觉权重。若仍然依赖视觉文件，部署和初始化都会受到影响。",
+    "change": "在文本路径跳过视觉构建和打包。运行时 off 拒绝图片与占位符，on 要求真实 RGB 和匹配的图像起止符。",
+    "verify": "先核对独立包清单不含视觉 DLA，再检查 off 日志的视觉初始化、调用、图像 token 与耗时。on 另核对实际图像位置。",
+    "reason": "独立文本包能完成推理。图文按请求额外执行一次编码，生成阶段不会重复编码。",
+    "risk": "前两行来自早期 19 图测试，第三行来自后续 1+1，不跨批次归因。",
+    "question": "把图片换成全零 RGB 等于关闭视觉吗？",
+    "answer": "全零图片仍会走编码器并占用 64 个图像位置。关闭后没有视觉加载、提交或图像 token。",
+    "next": "任何新增配置都要单独测试移除视觉工件后的文本路径。",
+    "related": [
+      "VIS-002",
+      "VIS-009"
+    ]
+  },
+  {
+    "id": "VIS-002",
+    "title": "从原始像素到 64 个图像位置",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "preprocessor",
+      "resize",
+      "RGB",
+      "patch",
+      "像素"
+    ],
+    "commit": "4431309",
+    "files": {
+      "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+      "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+      "sdk342/mtk_llm_sdk/q35_vision.py": "连接 Patch 投影、位置编码、12 层视觉块与合并投影。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/summary.json",
+        "label": "dog.jpg",
+        "fields": [
+          "source_width",
+          "source_height",
+          "source_pixels",
+          "resize_filter"
+        ],
+        "path": [
+          "preprocessor",
+          "images",
+          "dog.jpg"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.json",
+        "label": "portrait.jpg",
+        "fields": [
+          "source_width",
+          "source_height",
+          "source_pixels",
+          "resize_filter"
+        ],
+        "path": [
+          "preprocessor",
+          "images",
+          "portrait.jpg"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.json",
+        "label": "固定输入",
+        "fields": [
+          "input_width",
+          "input_height",
+          "input_pixels",
+          "rgb_bytes",
+          "patches",
+          "features",
+          "merged_tokens"
+        ],
+        "path": [
+          "preprocessor"
+        ]
+      }
+    ],
+    "why": "传给视觉编码器的像素排列和投影层训练时一致，才能正确注入语言模型。",
+    "change": "主机把 JPG 解码为 RGB，双三次缩放到 256×256。板端按归一化规则复制时间帧，按 2×2 合并次序组织 256 个 patch，每个 1536 维，Merger 输出 64×1024。",
+    "verify": "核对原图与 RGB 哈希、宽高、总像素、字节和 patch 排列。先对齐像素整数，再对齐编码器输出。",
+    "reason": "固定链路可重放，图像占位数由 16×16 网格做 2×2 合并得到 8×8。",
+    "risk": "固定缩放可能扭曲宽高比，未覆盖多图、视频或多种动态分辨率。",
+    "question": "为什么输入字节数是像素数的三倍？",
+    "answer": "每个像素包含 R、G、B 三个 8 位通道。归一化和时间复制在后续阶段执行。",
+    "next": "增加极端宽高比、文字和计数样本，先量化预处理损失。"
+  },
+  {
+    "id": "VIS-003",
+    "title": "分开管理 MRoPE 坐标与 KV 长度",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "MRoPE",
+      "position",
+      "64",
+      "8",
+      "grid"
+    ],
+    "commit": "4431309",
+    "files": {
+      "cli192/runtime/vision.h": "图像每行每列分别设置空间坐标，维护占位符区间。",
+      "cli192/runtime/hybrid.h": "从逻辑坐标产生旋转表，用物理索引构造因果 mask。",
+      "cli192/runtime/vision_test.cpp": "遍历跨块切分并校验图像嵌入顺序、mask 和位置。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "cal4 1 图",
+        "fields": [
+          "prompt",
+          "text_tokens",
+          "image_tokens",
+          "decode",
+          "cache",
+          "logical"
+        ],
+        "where": {
+          "precision": "cal4",
+          "profile": 1,
+          "group": "short"
+        }
+      },
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "cal4 1 图",
+        "fields": [
+          "prompt",
+          "decode",
+          "cache",
+          "logical"
+        ],
+        "where": {
+          "precision": "cal4",
+          "profile": 1,
+          "group": "context"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "跨图像块回归",
+        "fields": [
+          "requests",
+          "equal"
+        ],
+        "path": [
+          "multi_image"
+        ]
+      }
+    ],
+    "why": "64 个图像 token 会实际占用 64 个键值槽位，但 8×8 的空间坐标只推进 8。",
+    "change": "为每个占位符分配时间、高、宽三个坐标。线性缓存位置继续逐 token 增长，离开图像区后逻辑位置比物理位置少 56。",
+    "verify": "先跑 70 种主机切分，再看板端短图文与长上下文的 cache−logical，最后复核 12 对跨图像块回归。",
+    "reason": "位置与缓存分离后，可以正确跨过图像区和 128t 块尾。",
+    "risk": "差值 56 只适用于当前单图、64 个图像 token。不能把它写成通用 Dense 常量。",
+    "question": "物理位置到 1024 时逻辑位置是多少？",
+    "answer": "在本次单图输入下是 968。物理缓存已满，不能再按逻辑位置继续追加。",
+    "next": "若改变分辨率，按新的网格重新推导推进量并重跑全部切点。"
+  },
+  {
+    "id": "VIS-004",
+    "title": "把视觉投影和注意力连接成整图",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "vgroup14_0",
+      "1/4/14",
+      "DMA",
+      "vision"
+    ],
+    "commit": "b91e0ad",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_vision.py": "将 Patch、12 个视觉块与 Merger 按 1、4、14 张图导出。",
+      "cli192/runtime/vision.h": "多图模式借用上一段输出缓冲，末段 FP16 批量转 FP32。",
+      "vision/src/bench_device.py": "正式计时与分层诊断使用不同进程。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "cal4 编译结果",
+        "fields": [
+          "steps",
+          "conv2d",
+          "bmm",
+          "softmax",
+          "bytes"
+        ],
+        "path": [
+          "cal4",
+          "single_graph"
+        ]
+      },
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "cal4 1 图",
+        "fields": [
+          "samples",
+          "vision_calls",
+          "vision_ms",
+          "prefill_tps",
+          "decode_tps"
+        ],
+        "where": {
+          "precision": "cal4",
+          "profile": 1,
+          "group": "short"
+        }
+      },
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "cal4 4 图",
+        "fields": [
+          "samples",
+          "vision_calls",
+          "vision_ms",
+          "prefill_tps",
+          "decode_tps"
+        ],
+        "where": {
+          "precision": "cal4",
+          "profile": 4,
+          "group": "short"
+        }
+      },
+      {
+        "file": "vision/evidence/device.csv",
+        "label": "cal4 14 图",
+        "fields": [
+          "samples",
+          "vision_calls",
+          "vision_ms",
+          "prefill_tps",
+          "decode_tps"
+        ],
+        "where": {
+          "precision": "cal4",
+          "profile": 14,
+          "group": "short"
+        }
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "四种精度合计诊断",
+        "fields": [
+          "identical_profile_groups",
+          "checked_logit_positions"
+        ],
+        "path": [
+          "counts"
+        ]
+      }
+    ],
+    "why": "分段越细越容易定位异常，也会增加提交和中间边界。",
+    "change": "先用 14 段排查单层。固定同一套投影，再编译 4 段与 1 段。对每种切分记录 DLA 和 TFLite 哈希。",
+    "verify": "检查视觉特征与完整 logits 的字节一致性，再比较相同精度下的 vision_ms。诊断和预热排除在正式计时外。",
+    "reason": "这组 cal4 单图耗时最低，分段版本保留作定位。",
+    "risk": "分段短测样本较少，语言图相同，不能将 Decode 波动归因于视觉合图。",
+    "question": "若只查 top-1 相同还漏掉什么？",
+    "answer": "其余词分数和图像特征可能不同，应先对比对应缓冲的哈希和数值。",
+    "next": "新增精度时从同输入 14 段开始，再确认单图等价。"
+  },
+  {
+    "id": "VIS-005",
+    "title": "定位 Merger 归约的半精度溢出",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "Merger",
+      "1/32",
+      "方差",
+      "FP16"
+    ],
+    "commit": "d9d2fb5",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_vision.py": "在 Merger 的归一化中将中心化值除以 32，求均方后乘回 1024。",
+      "vision/src/diagnose_device.py": "保存每个阶段的真实输入与输出。",
+      "vision/src/compare_stages.py": "把同一份输入送回 SDK 解释器，分开看本层和累计误差。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/alignment.csv",
+        "label": "dog before",
+        "fields": [
+          "cumulative_cosine",
+          "same_input_cosine",
+          "same_input_rmse"
+        ],
+        "where": {
+          "revision": "before",
+          "image": "dog",
+          "graph": "vmerge"
+        }
+      },
+      {
+        "file": "vision/evidence/alignment.csv",
+        "label": "dog after",
+        "fields": [
+          "cumulative_cosine",
+          "same_input_cosine",
+          "same_input_rmse"
+        ],
+        "where": {
+          "revision": "after",
+          "image": "dog",
+          "graph": "vmerge"
+        }
+      },
+      {
+        "file": "vision/evidence/alignment.csv",
+        "label": "portrait before",
+        "fields": [
+          "cumulative_cosine",
+          "same_input_cosine",
+          "same_input_rmse"
+        ],
+        "where": {
+          "revision": "before",
+          "image": "portrait",
+          "graph": "vmerge"
+        }
+      },
+      {
+        "file": "vision/evidence/alignment.csv",
+        "label": "portrait after",
+        "fields": [
+          "cumulative_cosine",
+          "same_input_cosine",
+          "same_input_rmse"
+        ],
+        "where": {
+          "revision": "after",
+          "image": "portrait",
+          "graph": "vmerge"
+        }
+      }
+    ],
+    "why": "W8 首版把狗判成人。像素一致，第 11 个视觉块之后仍对齐，误差集中在 Merger。",
+    "change": "中心化后的激活峰值可超过 2000，直接在半精度下平方会越界。先缩小再平方，恢复方差后使用原来的 epsilon。",
+    "verify": "同一份 DMA 输入分别跑主机和板端。检查调整前后两张图的同输入余弦和 RMSE。",
+    "reason": "两例同输入余弦都提升至约 0.9999，保留局部缩放修复。",
+    "risk": "这组证据来自 W8 故障定位，不表示 W4 量化误差也消失。",
+    "question": "为什么还原要乘 1024？",
+    "answer": "缩放因子经过平方变成 1/1024，需要在加 epsilon 前恢复原方差。",
+    "next": "对更高动态范围图片复查平方前峰值以及还原后的有限性。",
+    "precision": "视觉 W8 对照，浮点归约"
+  },
+  {
+    "id": "VIS-006",
+    "title": "用单层 W8 替换找到敏感层",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "baseline",
+    "aliases": [
+      "mix",
+      "sensitivity",
+      "0/2/10/11",
+      "W8"
+    ],
+    "commit": "16b3c5e",
+    "files": {
+      "vision/src/sensitivity.py": "用分段图分别替换 Patch、单个视觉块和 Merger。",
+      "sdk342/mtk_llm_sdk/q35_vision.py": "mix 只让第 0、2、10、11 层投影保留 W8。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/sensitivity.csv",
+        "label": "all4",
+        "fields": [
+          "mean_cos",
+          "both_correct",
+          "bytes"
+        ],
+        "where": {
+          "case": "all4"
+        }
+      },
+      {
+        "file": "vision/evidence/sensitivity.csv",
+        "label": "only_vblock10",
+        "fields": [
+          "mean_cos",
+          "both_correct",
+          "bytes"
+        ],
+        "where": {
+          "case": "only_vblock10"
+        }
+      },
+      {
+        "file": "vision/evidence/sensitivity.csv",
+        "label": "top2",
+        "fields": [
+          "mean_cos",
+          "both_correct",
+          "bytes"
+        ],
+        "where": {
+          "case": "top2"
+        }
+      },
+      {
+        "file": "vision/evidence/sensitivity.csv",
+        "label": "top3",
+        "fields": [
+          "mean_cos",
+          "both_correct",
+          "bytes"
+        ],
+        "where": {
+          "case": "top3"
+        }
+      },
+      {
+        "file": "vision/evidence/sensitivity.csv",
+        "label": "top4",
+        "fields": [
+          "mean_cos",
+          "both_correct",
+          "bytes"
+        ],
+        "where": {
+          "case": "top4"
+        }
+      },
+      {
+        "file": "vision/evidence/sensitivity.csv",
+        "label": "all8",
+        "fields": [
+          "mean_cos",
+          "both_correct",
+          "bytes"
+        ],
+        "where": {
+          "case": "all8"
+        }
+      }
+    ],
+    "why": "直接全部升到 W8 会增大包体，要先确定哪个视觉块对相似度最敏感。",
+    "change": "以全 W4 为起点，每次只恢复一段为 W8。对高收益层再做组合验证，并用独立图集复查。",
+    "verify": "先读 19 组 sensitivity.csv，再同时比较平均余弦和文件字节。表中的字节是分段口径。",
+    "reason": "第 10 层单独恢复效果突出。四层混合可作对照，后续优先评估重校准 W4。",
+    "risk": "两张选层图参与过早期校准，不能用于估算独立集准确率。",
+    "question": "为何要另做 top4？",
+    "answer": "多个层的误差会相互抵消或放大，单层增益不能简单相加。",
+    "next": "遇到校准后仍敏感的任务，重新评估同体积预算下的混合精度。",
+    "precision": "W4A16 与局部 W8 投影",
+    "related": [
+      "VIS-007"
+    ]
+  },
+  {
+    "id": "VIS-007",
+    "title": "重校准 51 个 W4 视觉投影",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "cal4",
+      "GPTQ",
+      "校准",
+      "51"
+    ],
+    "commit": "5f58d5b",
+    "files": {
+      "vision/src/vision_calibration.py": "用 12 张图、对应翻转和 4 纯色块收集 28 组激活。",
+      "sdk342/mtk_llm_sdk/q35_vision_calibrate.py": "按二阶矩、阻尼与逐通道裁剪重拟合权重，同步重编码偏置。",
+      "sdk342/mtk_llm_sdk/q35_vision.py": "显式选择 cal4 时读入重校准投影。",
+      "vision/src/holdout.py": "用没有参与新校准的八张图验证。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "w4 独立八图",
+        "fields": [
+          "count",
+          "correct",
+          "mean_cosine"
+        ],
+        "path": [
+          "holdout",
+          "w4"
+        ]
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "mix 独立八图",
+        "fields": [
+          "count",
+          "correct",
+          "mean_cosine"
+        ],
+        "path": [
+          "holdout",
+          "mix"
+        ]
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "w8 独立八图",
+        "fields": [
+          "count",
+          "correct",
+          "mean_cosine"
+        ],
+        "path": [
+          "holdout",
+          "w8"
+        ]
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "cal4 独立八图",
+        "fields": [
+          "count",
+          "correct",
+          "mean_cosine"
+        ],
+        "path": [
+          "holdout",
+          "cal4"
+        ]
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "w4 单图",
+        "fields": [
+          "bytes",
+          "ncc_s"
+        ],
+        "path": [
+          "w4",
+          "single_graph"
+        ]
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "cal4 单图",
+        "fields": [
+          "bytes",
+          "ncc_s"
+        ],
+        "path": [
+          "cal4",
+          "single_graph"
+        ]
+      }
+    ],
+    "why": "局部恢复 W8 能提升相似度，但需要额外空间。需要检验改善校准覆盖是否足够。",
+    "change": "保留激活尺度，使用 0.05 阻尼重新拟合 1 个 Patch、12×4 个块内投影和 2 个 Merger 投影。按输入尺度与逐行权重尺度的乘积编码 INT32 偏置。",
+    "verify": "读回量化参数并验证通道。比较八图平均余弦、分类和单图字节数，确认校准与评估输入隔离。",
+    "reason": "cal4 维持 W4 单图体积，独立集平均余弦由约 0.815 提高到 0.933，后续 1+1 图文实验显式采用。",
+    "risk": "八张图上分类全对无法区分全部方案，不能推断开放图文问答质量。",
+    "question": "为何只改权重仍要重写 bias？",
+    "answer": "INT32 偏置的单位由输入尺度和权重尺度共同决定，更改权重尺度后原整数代表的实数会改变。",
+    "next": "加入 OCR、计数和细粒度识别，再比较 W4 与混合精度。"
+  },
+  {
+    "id": "VIS-008",
+    "title": "分别计时 JPEG、板端预处理和视觉推理",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "inference_time",
+      "vision_ms",
+      "JPEG",
+      "cal4",
+      "1+1"
+    ],
+    "commit": "1fb82aa",
+    "files": {
+      "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+      "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+      "vision/src/metrics.py": "核验图像尺寸、RGB 字节、各计时总和与视觉提交数。",
+      "vision/src/report_prefill.py": "把主机和板端指标、正式轮与独立 JPEG 请求分开。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "固定 RGB 的 1+1",
+        "fields": [
+          "samples",
+          "text_tokens",
+          "image_tokens",
+          "rgb_read_ms",
+          "patch_ms",
+          "vision_preprocess_ms",
+          "vision_inference_ms",
+          "vision_ms",
+          "prefill_ms",
+          "prefill_tps",
+          "decode_tps",
+          "request_first_ms"
+        ],
+        "where": {
+          "run": "20261225_133315_419475",
+          "log": "b1_30000_25000_0_run"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "独立单次 JPG",
+        "fields": [
+          "samples",
+          "host_decode_rgb_ms",
+          "host_resize_ms",
+          "host_pack_write_ms",
+          "host_image_to_rgb_ms",
+          "vision_inference_ms",
+          "vision_ms"
+        ],
+        "where": {
+          "run": "20261225_133847_998302",
+          "log": "b1_30000_25000_0_prompt"
+        }
+      }
+    ],
+    "why": "用户看到的首 ID 延迟还包含图像读取与处理。只列编码器时间无法解释整个请求。",
+    "change": "把主机 JPG 解码、缩放、写盘，板端 RGB 读取、patch、同步 uSDK 编码、语言 Prefill 分开记录。",
+    "verify": "固定输入按预热后 5 次中位数，独立 JPG 仅 1 次。比较同一列与对应原日志，确认 vision_ms 已包含预处理与推理。",
+    "reason": "图文 1+1 的同步编码约 44.37 ms。报告另列视觉总耗时和板端请求至首 ID。",
+    "risk": "各列是独立中位数，不能把它们直接相加。主机处理和传输未计入板端首 ID。",
+    "question": "能将主机单张 JPG 的 28.5 ms 加到固定 RGB 的中位数吗？",
+    "answer": "来自不同请求和统计口径。需要同一真实请求的端到端计时才能相加解释。",
+    "next": "若优化图像输入，保持原图、RGB 哈希和 token 数一致，分别测两端。",
+    "related": [
+      "VIS-002",
+      "PRE-004"
+    ]
+  },
+  {
+    "id": "VIS-009",
+    "title": "同一问题换图再换回",
+    "group": "视觉与量化",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "dog",
+      "person",
+      "换图",
+      "embedding"
+    ],
+    "commit": "ea9fae7",
+    "files": {
+      "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+      "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+      "vision/src/report_prefill.py": "按顺序检查三次输出和请求的图像标识。",
+      "vision/src/check_prefill.py": "复查图像 embedding 哈希与入口行为。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "main_power",
+        "fields": [
+          "samples",
+          "sources",
+          "outputs",
+          "text_tokens",
+          "image_tokens"
+        ],
+        "where": {
+          "run": "20261225_133408_268229",
+          "log": "b1_30000_25000_0_class"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "原版 main",
+        "fields": [
+          "samples",
+          "sources",
+          "outputs"
+        ],
+        "where": {
+          "run": "20261225_133759_875235",
+          "log": "b1_0_0_0_class"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "图文 128+32 对照",
+        "fields": [
+          "free_ids_equal",
+          "first_id_saved_ms"
+        ],
+        "path": [
+          "image128"
+        ]
+      }
+    ],
+    "why": "模型可能依赖提示词猜测答案，或者在下一次请求复用上一次图片特征。",
+    "change": "只换图片，保持问题、模板和参数不变。按狗、人像、狗输入，每次重置缓存并重新编码。",
+    "verify": "检查输出依次是 dog、person、dog。再比较相同图片的特征哈希和两种入口行为。",
+    "reason": "这组对照支持图像输入确实影响输出，并能在再次输入第一张图片时恢复。",
+    "risk": "这里只覆盖两张真实图片与固定问题，不能证明视觉泛化或多图能力。",
+    "question": "为什么第三次还要回到狗图？",
+    "answer": "能额外检查第二次的人像特征或位置缓存是否错误残留。",
+    "next": "扩展全新图片集与不同提示模板，分开报告语义和字节回归。"
+  }
+]

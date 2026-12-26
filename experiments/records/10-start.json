@@ -1,0 +1,500 @@
+[
+  {
+    "id": "SDK-001",
+    "title": "从官方权重核对 SDK 四个接入文件",
+    "group": "模型接入与 W4",
+    "stage": "host",
+    "decision": "use",
+    "aliases": [
+      "qwen3_5",
+      "注册",
+      "SDK342",
+      "dense",
+      "配置"
+    ],
+    "commit": "56af6de",
+    "files": {
+      "sdk342/mtk_llm_sdk/models/llm/configuration_qwen35.py": "Qwen35Config 解包 text_config，检查 Dense 类型并定义权重映射。",
+      "sdk342/mtk_llm_sdk/models/llm/modeling_qwen35.py": "实现两类注意力、门控、MLP、Chunk、Tail 及 JIT 和 PTQ 样例输入。",
+      "changes/sdk342/mtk_llm_sdk/utils/const.py.json": "注册 SUPPORTED_LLMS 的 qwen3_5。",
+      "changes/sdk342/mtk_llm_sdk/utils/utils.py.json": "解析配置、Chunk 和 Tail，复用已有 fast tokenizer。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/model.json",
+        "label": "0.8B 配置",
+        "fields": [
+          "repo",
+          "revision",
+          "hidden_size",
+          "num_hidden_layers",
+          "linear",
+          "full",
+          "linear_key_head_dim",
+          "linear_value_head_dim",
+          "linear_conv_kernel_dim"
+        ]
+      },
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "本地单分片核对",
+        "fields": [
+          "bytes",
+          "tensors",
+          "hf_match",
+          "ms_match"
+        ],
+        "path": [
+          "source"
+        ]
+      }
+    ],
+    "why": "已有环境含其他模型的预装差异。直接在其上比文件，容易把已有改动算到新模型里。",
+    "change": "以 3.4.2 发行 wheel 为基准，在全新 overlay 注册四个文件。先读模型类型与层序，排除 MoE，核对分片索引和张量键，再让 SDK 解析实际类。",
+    "verify": "在 Windows 管理目录查看 git diff --stat sdk342-cli192-vendor qwen35-sdk342-core。用 doctor 校验权重、解释器与工具，L1 从原 wheel 装配模型实现。",
+    "reason": "0.8B 的混合序列包含 18 层线性注意力和 6 层全注意力。四个文件完成模型接入，额外 PTQ、视觉和运行库单独追溯。",
+    "risk": "Dense 配置可参数化，已测合图和 CLI 有固定维度断言。不能据此外推其他模型尺寸。",
+    "question": "只在 SUPPORTED_LLMS 增加名字够吗？",
+    "answer": "还要解析真实配置、实例化正确的 Chunk 和 Tail、加载相符权重，并核对实际计算。",
+    "next": "换 Dense 型号先重新核对层序、头数、卷积核、词表和视觉投影，单独建立实测记录。",
+    "related": [
+      "SDK-002",
+      "QNT-001"
+    ]
+  },
+  {
+    "id": "SDK-002",
+    "title": "在量化之前做浮点与缓存对齐",
+    "group": "模型接入与 W4",
+    "stage": "host",
+    "decision": "baseline",
+    "aliases": [
+      "FP32",
+      "reference",
+      "cache",
+      "浮点"
+    ],
+    "commit": "18bdaa1",
+    "files": {
+      "changes/sdk342/mtk_llm_sdk/inference_float.py.json": "接到 SDK 3.4.2 浮点入口。",
+      "sdk342/mtk_llm_sdk/q35_float.py": "执行混合层并维护逐层状态。",
+      "sdk342/scripts/reference.py": "生成同一输入历史的参考结果。",
+      "sdk342/mtk_llm_sdk/models/llm/modeling_qwen35.py": "检查归一化权重、门控和部分旋转。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/summary.json",
+        "label": "官方视觉 embedding 下的语言参考",
+        "fields": [
+          "matches",
+          "min_cosine"
+        ],
+        "path": [
+          "fp32"
+        ]
+      },
+      {
+        "file": "experiments/evidence/initial.csv",
+        "label": "text 第一步",
+        "fields": [
+          "max_abs",
+          "cosine",
+          "top1_equal"
+        ],
+        "where": {
+          "case": "text",
+          "step": 0,
+          "backend": "host_fp32"
+        }
+      },
+      {
+        "file": "experiments/evidence/initial.csv",
+        "label": "dog 第一步",
+        "fields": [
+          "max_abs",
+          "cosine",
+          "top1_equal"
+        ],
+        "where": {
+          "case": "dog",
+          "step": 0,
+          "backend": "host_fp32"
+        }
+      }
+    ],
+    "why": "层序、旋转维度或缓存在第二步才可能暴露错误，量化会让定位更困难。",
+    "change": "固定输入历史，分别检查纯文本和使用官方视觉特征的语言路径。保留每层递归矩阵与卷积历史，另存 Full Attention 的 K/V。",
+    "verify": "先检查第一步最大误差，再按相同历史比较多个位置的 logits、余弦和 top-1。",
+    "reason": "归档 SDK 语言浮点检查的 38 个位置全部命中。",
+    "risk": "这组参考使用官方视觉 embedding。独立视觉编码器需要单独处理像素与 Merger 对齐。",
+    "question": "第一步正确而下一步失败，先查哪里？",
+    "answer": "同时查历史帧更新、状态回写、有效 KV 长度与位置推进。",
+    "next": "逐层导出最早分叉点的输入与输出，再进入 PTQ。",
+    "precision": "主机 FP32"
+  },
+  {
+    "id": "QNT-001",
+    "title": "W4A16 量化与双静态形状",
+    "group": "模型接入与 W4",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "W4A16",
+      "w4act16",
+      "PTQ",
+      "shape",
+      "128t",
+      "1t"
+    ],
+    "commit": "18bdaa1",
+    "files": {
+      "changes/sdk342/mtk_llm_sdk/ptq.py.json": "增加专用量化与融合分派。",
+      "sdk342/mtk_llm_sdk/q35.py": "convert 按输出通道量化，specialize 修改非权重形状。run_ncc 固定 NP8 目标。",
+      "sdk342/scripts/calibration.py": "收集分段投影的真实激活。",
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "序列化后核对张量内容和量化参数。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/w4.csv",
+        "label": "prefill_tps",
+        "fields": [
+          "w8",
+          "w4",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "prefill_tps"
+        }
+      },
+      {
+        "file": "experiments/evidence/w4.csv",
+        "label": "decode_tps",
+        "fields": [
+          "w8",
+          "w4",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "decode_tps"
+        }
+      },
+      {
+        "file": "experiments/evidence/w4.csv",
+        "label": "calls",
+        "fields": [
+          "w8",
+          "w4",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "calls"
+        }
+      }
+    ],
+    "why": "W4 适合压缩投影。两份独立校准若给出不同尺度，切换形状时同一整数的含义就会改变。",
+    "change": "投影采用按通道 W4 权重、INT16 激活。复用同一量化结果导出 128t 和 1t，复查权重字节、尺度和零点。通过 ncc-tflite 编译到 MDLA5.0 并禁用 bridge。",
+    "verify": "先按 128 文本输入和 8 步查看早期 W8 与 W4 归档，调用数是该请求合计。再查定形端口和缓存接口，逐层核对精度。",
+    "reason": "后续以 W4A16 投影为默认起点，同时保留高精度状态和误差对照。",
+    "risk": "两批还改变了融合、词表分片与 CPU 内核。这是早期 uSDK 执行器数据，不能充当后续 CLI main 的吞吐或纯位宽收益。",
+    "question": "为何保留一部分浮点计算？",
+    "answer": "归一化、激活和递归状态与矩阵权重有不同的范围和误差积累风险。",
+    "next": "遇到精度回退先找敏感投影，再比较校准和混合精度。"
+  },
+  {
+    "id": "QNT-002",
+    "title": "用局部 W8 回退判断误差来源",
+    "group": "模型接入与 W4",
+    "stage": "replay",
+    "decision": "baseline",
+    "aliases": [
+      "off-attn",
+      "on-vision",
+      "on-attn",
+      "混合精度"
+    ],
+    "files": {
+      "sdk342/mtk_llm_sdk/q35.py": "沿投影名称追踪精度配置与分段图。",
+      "sdk342/scripts/align.py": "核对相同前缀的逐步输出。",
+      "experiments/evidence/mixed.csv": "保留早期 W4 目录中的三项混合精度记录。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/mixed.csv",
+        "label": "off-attn",
+        "fields": [
+          "count",
+          "correct",
+          "min_cosine"
+        ],
+        "where": {
+          "profile": "off-attn"
+        }
+      },
+      {
+        "file": "experiments/evidence/mixed.csv",
+        "label": "on-vision",
+        "fields": [
+          "count",
+          "correct",
+          "min_cosine"
+        ],
+        "where": {
+          "profile": "on-vision"
+        }
+      },
+      {
+        "file": "experiments/evidence/mixed.csv",
+        "label": "on-attn",
+        "fields": [
+          "count",
+          "correct",
+          "min_cosine"
+        ],
+        "where": {
+          "profile": "on-attn"
+        }
+      }
+    ],
+    "why": "图文输出异常既可能来自编码器，也可能来自语言投影。",
+    "change": "先只把视觉投影换回 W8，再把语言注意力投影也换回 W8。MLP 和词表投影保持 W4。",
+    "verify": "对比相同图文前缀的 on-vision 与 on-attn。纯文本另有 21 个位置，不和 17 个图文位置直接比计数。",
+    "reason": "视觉单独回退只命中 6/17，加入注意力回退后为 10/17。需继续分析语言误差。",
+    "risk": "早期混合实验和后来的 cal4 视觉重校准使用不同的模型组合。",
+    "question": "为何还要保留纯文本组？",
+    "answer": "关闭视觉可以排除像素、视觉投影和图像注入带来的变化。",
+    "next": "在相同算子布局和输入下做逐层敏感性和重校准。",
+    "precision": "语言与视觉分段 W4/W8 对照"
+  },
+  {
+    "id": "CPU-001",
+    "title": "把 CPU 状态更新改为 32 列 NEON 分块",
+    "group": "模型接入与 W4",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "NEON",
+      "scalar",
+      "Q35_SCALAR",
+      "CPU",
+      "FP32"
+    ],
+    "commit": "08e9cbb",
+    "files": {
+      "cli192/runtime/state.h": "并列 scalar_update 与 neon_update，第一次扫描只读，第二次更新状态并累计输出。",
+      "cli192/runtime/pool.h": "按头划分线程任务，保持每头累加次序。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/neon.csv",
+        "label": "prefill_state_ms",
+        "fields": [
+          "scalar",
+          "neon",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "prefill_state_ms"
+        }
+      },
+      {
+        "file": "experiments/evidence/neon.csv",
+        "label": "decode_state_ms",
+        "fields": [
+          "scalar",
+          "neon",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "decode_state_ms"
+        }
+      },
+      {
+        "file": "experiments/evidence/neon.csv",
+        "label": "prefill_tps",
+        "fields": [
+          "scalar",
+          "neon",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "prefill_tps"
+        }
+      },
+      {
+        "file": "experiments/evidence/neon.csv",
+        "label": "decode_tps",
+        "fields": [
+          "scalar",
+          "neon",
+          "percent"
+        ],
+        "where": {
+          "case": "text128",
+          "metric": "decode_tps"
+        }
+      }
+    ],
+    "why": "每头 128×128 个 FP32 元素占 64 KiB，逐行多次衰减与写回会增加访存。",
+    "change": "每次处理 32 个 value 列，工作集 16 KiB。第一次扫描算 K 投影，第二次合并衰减与外积写回并用新值累计 Q 输出。",
+    "verify": "在早期相同 W4 执行器里按 NEON、标量、标量、NEON 交错，核对逐步输出并比较 CPU 状态耗时与端到端速度。",
+    "reason": "状态循环用时明显降低，保留 CPU 对照实现。这条路径没有联合计算 K 和 Q 的两行投影。",
+    "risk": "源代码遍历次数不等于硬件内存事务，CPU 的结果也不能证明 DLA 上的访存次数。",
+    "question": "它与 v21 有什么不同？",
+    "answer": "CPU 版本在第二次扫描用新状态累计 Q。v21 在衰减矩阵上一起算 K/Q，再用修正项组合输出。",
+    "next": "若继续优化 CPU，先比较同输入的状态字节与缓存计数，再看整机占比。",
+    "related": [
+      "GDN-021",
+      "GDN-100"
+    ]
+  },
+  {
+    "id": "CLI-001",
+    "title": "经 CLI 1.9.2 main 跑通 76 次基线",
+    "group": "模型接入与 W4",
+    "stage": "model",
+    "decision": "baseline",
+    "aliases": [
+      "CLI192",
+      "main",
+      "text32",
+      "76"
+    ],
+    "commit": "08e9cbb",
+    "files": {
+      "cli192/tools/hook.py": "定位原入口中的 Qwen 分派，保留生成主循环。",
+      "cli192/runtime/q35_cli.h": "管理初始化、Prefill、Decode、重置和释放。",
+      "cli192/runtime/backend.h": "核对实际缓冲与运行时调用。",
+      "cli192/qwen35.yaml": "提供静态长度和运行库参数，后续方案的图清单按包生成。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/cli.csv",
+        "label": "text8",
+        "fields": [
+          "prefill_tokens",
+          "decode_tokens",
+          "pre_calls",
+          "dec_calls",
+          "prefill_tps",
+          "decode_tps",
+          "swap_ms"
+        ],
+        "where": {
+          "test": "text8"
+        }
+      },
+      {
+        "file": "experiments/evidence/cli.csv",
+        "label": "id8",
+        "fields": [
+          "prefill_tokens",
+          "decode_tokens",
+          "pre_calls",
+          "dec_calls",
+          "prefill_tps",
+          "decode_tps",
+          "swap_ms"
+        ],
+        "where": {
+          "test": "id8"
+        }
+      },
+      {
+        "file": "experiments/evidence/cli.csv",
+        "label": "text32",
+        "fields": [
+          "prefill_tokens",
+          "decode_tokens",
+          "pre_calls",
+          "dec_calls",
+          "prefill_tps",
+          "decode_tps",
+          "swap_ms"
+        ],
+        "where": {
+          "test": "text32"
+        }
+      }
+    ],
+    "why": "早期板测使用了 uSDK 执行器，仍需走 CLI 正式解析、采样与生命周期。",
+    "change": "保留发行 main，通过 libmtk_llm.so 的专用路径接入静态图。核对真实 248070 词表范围，屏蔽 248320 行投影尾部填充。",
+    "verify": "先对照文本和等价 ID 输入，再核对 32 步的 76×32 次 Decoder 计算。初始化和形状切换另列。",
+    "reason": "建立可复核的 CLI 基线，后续计算提交与速度可在相同入口比较。",
+    "risk": "这是早期纯文本 CPU 与 MDLA 混合方案，当前分支对应文件已继续演进。",
+    "question": "为什么不使用补齐后的 token 数计算吞吐？",
+    "answer": "用户输入只包含有效位置，补齐增加工作量却不会提高有效输入吞吐。",
+    "next": "优先消除完整注意力返回 CPU 的边界。",
+    "related": [
+      "ATT-001"
+    ]
+  },
+  {
+    "id": "ATT-001",
+    "title": "将 Full Attention 的 GQA 放进 DLA",
+    "group": "模型接入与 W4",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "gqa",
+      "attention",
+      "70",
+      "K/V"
+    ],
+    "commit": "18bdaa1",
+    "files": {
+      "sdk342/scripts/fuse.py": "定位原 Full Attention 组装与张量连接。",
+      "sdk342/mtk_llm_sdk/q35_fusion.py": "在后续阶段复用 GQA 图并检查两个矩阵乘和 Softmax。",
+      "cli192/runtime/cache.h": "分开管理每层 FP16 K/V、递归状态和卷积历史。",
+      "cli192/runtime/hybrid.h": "按物理槽位构造 mask，准备旋转表。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/attention.csv",
+        "label": "text",
+        "fields": [
+          "samples",
+          "pre_calls",
+          "dec_calls",
+          "pre_tps",
+          "dec_tps"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "text"
+        }
+      },
+      {
+        "file": "experiments/evidence/attention.csv",
+        "label": "gqa",
+        "fields": [
+          "samples",
+          "pre_calls",
+          "dec_calls",
+          "pre_tps",
+          "dec_tps"
+        ],
+        "where": {
+          "case": "short",
+          "variant": "gqa"
+        }
+      }
+    ],
+    "why": "6 个全注意力层的投影之间存在 CPU 往返。每个 KV 头被 4 个查询头复用。",
+    "change": "连接 Q/K 归一化、64 维部分旋转、K/V 拼接、掩码、Softmax、V 聚合、门控与输出投影。保留 2 个 KV 头，MLP 暂时独立。",
+    "verify": "对比同批 128+32 短测。再验证 128t 时历史容量 896、1t 时容量 1023，切换时保留超出的有效尾部。",
+    "reason": "每步从 76 降到 70，纯文本吞吐改善。",
+    "risk": "此处的 GQA 子图为历史 6 入 3 出。后续完整合图有自己的端口表，不能复用这些数量。",
+    "question": "跨过 896 后为什么要暂存末块尾部？",
+    "answer": "128t 的输入历史槽已满，下一次 1t 仍要读取尚未写入的有效 K/V。",
+    "next": "把后面的残差和 MLP 接在同一图，单独测 6 层收益。",
+    "related": [
+      "FUS-003"
+    ]
+  }
+]

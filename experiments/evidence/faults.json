@@ -1,0 +1,21 @@
+{
+  "unsafe": {
+    "port": 13,
+    "low": -255754170000.0,
+    "high": 554096400000.0,
+    "reason": "首版递归状态溢出。仅作诊断记录，禁止部署。"
+  },
+  "port": {
+    "port": 53,
+    "actual_bytes": 1024,
+    "expected_bytes": 256
+  },
+  "shared": {
+    "main": "ERROR NP8",
+    "runtime": "NeuroPilot API error (4, jni/prebuilt/src/executor/neuron_usdk_executor.cpp, line 298)"
+  },
+  "trace": {
+    "v1_second": 7358,
+    "v2_second": 369
+  }
+}

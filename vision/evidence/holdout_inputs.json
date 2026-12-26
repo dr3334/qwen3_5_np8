@@ -1,0 +1,48 @@
+{
+  "wheel": "scikit_image-0.24.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+  "sha256": "39ee0af13435c57351a3397eb379e72164ff85161923eec0c38849fecf1b4764",
+  "images": [
+    {
+      "origin": "skimage/data/chelsea.png",
+      "expected": "cat",
+      "rgb_sha256": "dd6a1aaf52391cbd5793ceac0bc20e30cb1645bc333cde90bdc683f2a6bc5eed"
+    },
+    {
+      "origin": "skimage/data/coffee.png",
+      "expected": "coffee",
+      "rgb_sha256": "da6a5d880e96e943fec6302ac3abe457f1acc644d1ea6d7756cdeb94e5f3a290"
+    },
+    {
+      "origin": "skimage/data/horse.png",
+      "expected": "horse",
+      "rgb_sha256": "4ef3b1d968aefd6348d1fdbd6fb65d61a9b35b03d3dbb41407adaada2fb59857"
+    },
+    {
+      "origin": "skimage/data/rocket.jpg",
+      "expected": "rocket",
+      "rgb_sha256": "f6fa57ffe79c3e5dba6ecb31e546a8c1c320cb5d928d03e1dd87e2f128050ffd"
+    },
+    {
+      "origin": "skimage/data/motorcycle_left.png",
+      "expected": "motorcycle",
+      "rgb_sha256": "d18d549771e30faf2c7c1ebdc6cb023b546f792583a463d32a040158c2f57ab3"
+    },
+    {
+      "origin": "skimage/data/astronaut.png",
+      "expected": "astronaut",
+      "rgb_sha256": "15cade58ef69634ea5321372f56de1948c64e5bb12313314e437b99d3fa4cc46"
+    },
+    {
+      "origin": "skimage/data/coins.png",
+      "expected": "coins",
+      "rgb_sha256": "feb1c73ee1c63d9939f7e191f49d7ab9c3a78f0b29e520162d7b0bb650d1c867"
+    },
+    {
+      "origin": "skimage/data/grass.png",
+      "expected": "grass",
+      "rgb_sha256": "eeea9594657fdf9315d3bf6bc4ce6dd4c82a536bda95c002337455744da908d6"
+    }
+  ],
+  "prompt": "Which single label best describes the image? Choose from: astronaut, grass, rocket, coffee, horse, coins, motorcycle, cat. Output only the label in lowercase.",
+  "prompt_tokens": 112
+}

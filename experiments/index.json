@@ -1,0 +1,5538 @@
+{
+  "schema": 1,
+  "model": "qwen3.5-dense",
+  "platform": "Titan 1 · MT8792 / mt6897 · NP8 · LLM SDK 3.4.2 · CLI 1.9.2",
+  "entries": [
+    {
+      "id": "SDK-001",
+      "title": "从官方权重核对 SDK 四个接入文件",
+      "aliases": [
+        "qwen3_5",
+        "注册",
+        "SDK342",
+        "dense",
+        "配置"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/SDK-001.md",
+      "metrics": [
+        {
+          "label": "0.8B 配置",
+          "values": {
+            "repo": "Qwen/Qwen3.5-0.8B",
+            "revision": "2fc06364715b967f1860aea9cf38778875588b17",
+            "hidden_size": 1024,
+            "num_hidden_layers": 24,
+            "linear": 18,
+            "full": 6,
+            "linear_key_head_dim": 128,
+            "linear_value_head_dim": 128,
+            "linear_conv_kernel_dim": 4
+          },
+          "source": "experiments/evidence/model.json"
+        },
+        {
+          "label": "本地单分片核对",
+          "values": {
+            "bytes": 1746942600,
+            "tensors": 488,
+            "hf_match": true,
+            "ms_match": true
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "source"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/models/llm/configuration_qwen35.py": "Qwen35Config 解包 text_config，检查 Dense 类型并定义权重映射。",
+        "sdk342/mtk_llm_sdk/models/llm/modeling_qwen35.py": "实现两类注意力、门控、MLP、Chunk、Tail 及 JIT 和 PTQ 样例输入。",
+        "changes/sdk342/mtk_llm_sdk/utils/const.py.json": "注册 SUPPORTED_LLMS 的 qwen3_5。",
+        "changes/sdk342/mtk_llm_sdk/utils/utils.py.json": "解析配置、Chunk 和 Tail，复用已有 fast tokenizer。"
+      },
+      "reason": "0.8B 的混合序列包含 18 层线性注意力和 6 层全注意力。四个文件完成模型接入，额外 PTQ、视觉和运行库单独追溯。",
+      "risk": "Dense 配置可参数化，已测合图和 CLI 有固定维度断言。不能据此外推其他模型尺寸。",
+      "next": "换 Dense 型号先重新核对层序、头数、卷积核、词表和视觉投影，单独建立实测记录。",
+      "commit": "56af6de",
+      "related": [
+        "SDK-002",
+        "QNT-001"
+      ]
+    },
+    {
+      "id": "SDK-002",
+      "title": "在量化之前做浮点与缓存对齐",
+      "aliases": [
+        "FP32",
+        "reference",
+        "cache",
+        "浮点"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "host",
+      "decision": "baseline",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/SDK-002.md",
+      "metrics": [
+        {
+          "label": "官方视觉 embedding 下的语言参考",
+          "values": {
+            "matches": 38,
+            "min_cosine": 0.9999999999945879
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "fp32"
+          ]
+        },
+        {
+          "label": "text 第一步",
+          "values": {
+            "max_abs": 4.410743713378906e-05,
+            "cosine": 0.9999999999967046,
+            "top1_equal": "True"
+          },
+          "source": "experiments/evidence/initial.csv",
+          "where": {
+            "case": "text",
+            "step": 0,
+            "backend": "host_fp32"
+          }
+        },
+        {
+          "label": "dog 第一步",
+          "values": {
+            "max_abs": 0.00014352798461914062,
+            "cosine": 0.9999999999784661,
+            "top1_equal": "True"
+          },
+          "source": "experiments/evidence/initial.csv",
+          "where": {
+            "case": "dog",
+            "step": 0,
+            "backend": "host_fp32"
+          }
+        }
+      ],
+      "files": {
+        "changes/sdk342/mtk_llm_sdk/inference_float.py.json": "接到 SDK 3.4.2 浮点入口。",
+        "sdk342/mtk_llm_sdk/q35_float.py": "执行混合层并维护逐层状态。",
+        "sdk342/scripts/reference.py": "生成同一输入历史的参考结果。",
+        "sdk342/mtk_llm_sdk/models/llm/modeling_qwen35.py": "检查归一化权重、门控和部分旋转。"
+      },
+      "reason": "归档 SDK 语言浮点检查的 38 个位置全部命中。",
+      "risk": "这组参考使用官方视觉 embedding。独立视觉编码器需要单独处理像素与 Merger 对齐。",
+      "next": "逐层导出最早分叉点的输入与输出，再进入 PTQ。",
+      "commit": "18bdaa1",
+      "precision": "主机 FP32"
+    },
+    {
+      "id": "QNT-001",
+      "title": "W4A16 量化与双静态形状",
+      "aliases": [
+        "W4A16",
+        "w4act16",
+        "PTQ",
+        "shape",
+        "128t",
+        "1t"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/QNT-001.md",
+      "metrics": [
+        {
+          "label": "prefill_tps",
+          "values": {
+            "w8": 97.34712697302302,
+            "w4": 150.1783367749202,
+            "percent": 54.27094917401914
+          },
+          "source": "experiments/evidence/w4.csv",
+          "where": {
+            "case": "text128",
+            "metric": "prefill_tps"
+          }
+        },
+        {
+          "label": "decode_tps",
+          "values": {
+            "w8": 3.6893624889901817,
+            "w4": 4.980316016863774,
+            "percent": 34.9912357955084
+          },
+          "source": "experiments/evidence/w4.csv",
+          "where": {
+            "case": "text128",
+            "metric": "decode_tps"
+          }
+        },
+        {
+          "label": "calls",
+          "values": {
+            "w8": 1008.0,
+            "w4": 684,
+            "percent": -32.14285714285714
+          },
+          "source": "experiments/evidence/w4.csv",
+          "where": {
+            "case": "text128",
+            "metric": "calls"
+          }
+        }
+      ],
+      "files": {
+        "changes/sdk342/mtk_llm_sdk/ptq.py.json": "增加专用量化与融合分派。",
+        "sdk342/mtk_llm_sdk/q35.py": "convert 按输出通道量化，specialize 修改非权重形状。run_ncc 固定 NP8 目标。",
+        "sdk342/scripts/calibration.py": "收集分段投影的真实激活。",
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "序列化后核对张量内容和量化参数。"
+      },
+      "reason": "后续以 W4A16 投影为默认起点，同时保留高精度状态和误差对照。",
+      "risk": "两批还改变了融合、词表分片与 CPU 内核。这是早期 uSDK 执行器数据，不能充当后续 CLI main 的吞吐或纯位宽收益。",
+      "next": "遇到精度回退先找敏感投影，再比较校准和混合精度。",
+      "commit": "18bdaa1"
+    },
+    {
+      "id": "QNT-002",
+      "title": "用局部 W8 回退判断误差来源",
+      "aliases": [
+        "off-attn",
+        "on-vision",
+        "on-attn",
+        "混合精度"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "replay",
+      "decision": "baseline",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/QNT-002.md",
+      "metrics": [
+        {
+          "label": "off-attn",
+          "values": {
+            "count": 21,
+            "correct": 17,
+            "min_cosine": 0.8500775790693668
+          },
+          "source": "experiments/evidence/mixed.csv",
+          "where": {
+            "profile": "off-attn"
+          }
+        },
+        {
+          "label": "on-vision",
+          "values": {
+            "count": 17,
+            "correct": 6,
+            "min_cosine": 0.5964422042366643
+          },
+          "source": "experiments/evidence/mixed.csv",
+          "where": {
+            "profile": "on-vision"
+          }
+        },
+        {
+          "label": "on-attn",
+          "values": {
+            "count": 17,
+            "correct": 10,
+            "min_cosine": 0.880006370638021
+          },
+          "source": "experiments/evidence/mixed.csv",
+          "where": {
+            "profile": "on-attn"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35.py": "沿投影名称追踪精度配置与分段图。",
+        "sdk342/scripts/align.py": "核对相同前缀的逐步输出。",
+        "experiments/evidence/mixed.csv": "保留早期 W4 目录中的三项混合精度记录。"
+      },
+      "reason": "视觉单独回退只命中 6/17，加入注意力回退后为 10/17。需继续分析语言误差。",
+      "risk": "早期混合实验和后来的 cal4 视觉重校准使用不同的模型组合。",
+      "next": "在相同算子布局和输入下做逐层敏感性和重校准。",
+      "precision": "语言与视觉分段 W4/W8 对照"
+    },
+    {
+      "id": "CPU-001",
+      "title": "把 CPU 状态更新改为 32 列 NEON 分块",
+      "aliases": [
+        "NEON",
+        "scalar",
+        "Q35_SCALAR",
+        "CPU",
+        "FP32"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/CPU-001.md",
+      "metrics": [
+        {
+          "label": "prefill_state_ms",
+          "values": {
+            "scalar": 291.6698975,
+            "neon": 167.24840899999998,
+            "percent": -42.65832352479914
+          },
+          "source": "experiments/evidence/neon.csv",
+          "where": {
+            "case": "text128",
+            "metric": "prefill_state_ms"
+          }
+        },
+        {
+          "label": "decode_state_ms",
+          "values": {
+            "scalar": 207.073311,
+            "neon": 112.40822399999999,
+            "percent": -45.715735428599004
+          },
+          "source": "experiments/evidence/neon.csv",
+          "where": {
+            "case": "text128",
+            "metric": "decode_state_ms"
+          }
+        },
+        {
+          "label": "prefill_tps",
+          "values": {
+            "scalar": 129.53829617289136,
+            "neon": 150.4106389428356,
+            "percent": 16.112874251554498
+          },
+          "source": "experiments/evidence/neon.csv",
+          "where": {
+            "case": "text128",
+            "metric": "prefill_tps"
+          }
+        },
+        {
+          "label": "decode_tps",
+          "values": {
+            "scalar": 4.633037546231765,
+            "neon": 4.691053390010835,
+            "percent": 1.252220453647257
+          },
+          "source": "experiments/evidence/neon.csv",
+          "where": {
+            "case": "text128",
+            "metric": "decode_tps"
+          }
+        }
+      ],
+      "files": {
+        "cli192/runtime/state.h": "并列 scalar_update 与 neon_update，第一次扫描只读，第二次更新状态并累计输出。",
+        "cli192/runtime/pool.h": "按头划分线程任务，保持每头累加次序。"
+      },
+      "reason": "状态循环用时明显降低，保留 CPU 对照实现。这条路径没有联合计算 K 和 Q 的两行投影。",
+      "risk": "源代码遍历次数不等于硬件内存事务，CPU 的结果也不能证明 DLA 上的访存次数。",
+      "next": "若继续优化 CPU，先比较同输入的状态字节与缓存计数，再看整机占比。",
+      "commit": "08e9cbb",
+      "related": [
+        "GDN-021",
+        "GDN-100"
+      ]
+    },
+    {
+      "id": "CLI-001",
+      "title": "经 CLI 1.9.2 main 跑通 76 次基线",
+      "aliases": [
+        "CLI192",
+        "main",
+        "text32",
+        "76"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "model",
+      "decision": "baseline",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/CLI-001.md",
+      "metrics": [
+        {
+          "label": "text8",
+          "values": {
+            "prefill_tokens": 128,
+            "decode_tokens": 8,
+            "pre_calls": 76.0,
+            "dec_calls": 608.0,
+            "prefill_tps": 166.99,
+            "decode_tps": 20.7049,
+            "swap_ms": 0.071384
+          },
+          "source": "experiments/evidence/cli.csv",
+          "where": {
+            "test": "text8"
+          }
+        },
+        {
+          "label": "id8",
+          "values": {
+            "prefill_tokens": 128,
+            "decode_tokens": 8,
+            "pre_calls": 76.0,
+            "dec_calls": 608.0,
+            "prefill_tps": 163.288,
+            "decode_tps": 20.7082,
+            "swap_ms": 0.061846000000000005
+          },
+          "source": "experiments/evidence/cli.csv",
+          "where": {
+            "test": "id8"
+          }
+        },
+        {
+          "label": "text32",
+          "values": {
+            "prefill_tokens": 128,
+            "decode_tokens": 32,
+            "pre_calls": 76.0,
+            "dec_calls": 2432.0,
+            "prefill_tps": 165.897,
+            "decode_tps": 20.5492,
+            "swap_ms": 0.059616
+          },
+          "source": "experiments/evidence/cli.csv",
+          "where": {
+            "test": "text32"
+          }
+        }
+      ],
+      "files": {
+        "cli192/tools/hook.py": "定位原入口中的 Qwen 分派，保留生成主循环。",
+        "cli192/runtime/q35_cli.h": "管理初始化、Prefill、Decode、重置和释放。",
+        "cli192/runtime/backend.h": "核对实际缓冲与运行时调用。",
+        "cli192/qwen35.yaml": "提供静态长度和运行库参数，后续方案的图清单按包生成。"
+      },
+      "reason": "建立可复核的 CLI 基线，后续计算提交与速度可在相同入口比较。",
+      "risk": "这是早期纯文本 CPU 与 MDLA 混合方案，当前分支对应文件已继续演进。",
+      "next": "优先消除完整注意力返回 CPU 的边界。",
+      "commit": "08e9cbb",
+      "related": [
+        "ATT-001"
+      ]
+    },
+    {
+      "id": "ATT-001",
+      "title": "将 Full Attention 的 GQA 放进 DLA",
+      "aliases": [
+        "gqa",
+        "attention",
+        "70",
+        "K/V"
+      ],
+      "group": "模型接入与 W4",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/10-start.json",
+      "lesson": "experiments/lessons/ATT-001.md",
+      "metrics": [
+        {
+          "label": "text",
+          "values": {
+            "samples": 6,
+            "pre_calls": 76.0,
+            "dec_calls": 2432.0,
+            "pre_tps": 163.45188595252,
+            "dec_tps": 20.409100000000002
+          },
+          "source": "experiments/evidence/attention.csv",
+          "where": {
+            "case": "short",
+            "variant": "text"
+          }
+        },
+        {
+          "label": "gqa",
+          "values": {
+            "samples": 6,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0,
+            "pre_tps": 196.12530228074877,
+            "dec_tps": 22.152250000000002
+          },
+          "source": "experiments/evidence/attention.csv",
+          "where": {
+            "case": "short",
+            "variant": "gqa"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/scripts/fuse.py": "定位原 Full Attention 组装与张量连接。",
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "在后续阶段复用 GQA 图并检查两个矩阵乘和 Softmax。",
+        "cli192/runtime/cache.h": "分开管理每层 FP16 K/V、递归状态和卷积历史。",
+        "cli192/runtime/hybrid.h": "按物理槽位构造 mask，准备旋转表。"
+      },
+      "reason": "每步从 76 降到 70，纯文本吞吐改善。",
+      "risk": "此处的 GQA 子图为历史 6 入 3 出。后续完整合图有自己的端口表，不能复用这些数量。",
+      "next": "把后面的残差和 MLP 接在同一图，单独测 6 层收益。",
+      "commit": "18bdaa1",
+      "related": [
+        "FUS-003"
+      ]
+    },
+    {
+      "id": "FUS-001",
+      "title": "把因果 Conv1D 展成基础算子",
+      "aliases": [
+        "fusion_c",
+        "只合",
+        "C"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-001.md",
+      "metrics": [
+        {
+          "label": "同构对照",
+          "values": {
+            "samples": 6,
+            "per_step": 70.0,
+            "pre_tps": 188.08768330452912,
+            "dec_tps": 22.2196,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_base"
+          }
+        },
+        {
+          "label": "只合 C",
+          "values": {
+            "samples": 6,
+            "per_step": 70.0,
+            "pre_tps": 232.0319783431117,
+            "dec_tps": 22.167949999999998,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_c"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+        "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+        "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。",
+        "cli192/runtime/cache.h": "按真实输入长度更新历史和 KV。"
+      },
+      "reason": "同批 Prefill 提高，调用还是 70。卷积并入已有 C 图，未消掉其他图边界。",
+      "risk": "此版仍由 CPU 持有线性状态，可继续合图但必须保留状态同步。",
+      "next": "选择成对开关做消融，然后比三项合并。",
+      "related": [
+        "FUS-004"
+      ]
+    },
+    {
+      "id": "FUS-002",
+      "title": "把 Linear 输出投影、残差和 MLP 合在一起",
+      "aliases": [
+        "fusion_p",
+        "只合",
+        "P"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-002.md",
+      "metrics": [
+        {
+          "label": "同构对照",
+          "values": {
+            "samples": 6,
+            "per_step": 70.0,
+            "pre_tps": 188.08768330452912,
+            "dec_tps": 22.2196,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_base"
+          }
+        },
+        {
+          "label": "只合 P",
+          "values": {
+            "samples": 6,
+            "per_step": 52.0,
+            "pre_tps": 200.22811393952338,
+            "dec_tps": 26.74295,
+            "pre_calls": 52.0,
+            "dec_calls": 1664.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_p"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+        "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+        "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。",
+        "cli192/runtime/cache.h": "按真实输入长度更新历史和 KV。"
+      },
+      "reason": "70 次减去 18 次，实测 52 次，Decode 提升。",
+      "risk": "此版仍由 CPU 持有线性状态，可继续合图但必须保留状态同步。",
+      "next": "选择成对开关做消融，然后比三项合并。",
+      "related": [
+        "FUS-004"
+      ]
+    },
+    {
+      "id": "FUS-003",
+      "title": "把 Full Attention 和 MLP 接成一张图",
+      "aliases": [
+        "fusion_f",
+        "只合",
+        "F"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-003.md",
+      "metrics": [
+        {
+          "label": "同构对照",
+          "values": {
+            "samples": 6,
+            "per_step": 70.0,
+            "pre_tps": 188.08768330452912,
+            "dec_tps": 22.2196,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_base"
+          }
+        },
+        {
+          "label": "只合 F",
+          "values": {
+            "samples": 6,
+            "per_step": 64.0,
+            "pre_tps": 190.11229612784507,
+            "dec_tps": 23.665399999999998,
+            "pre_calls": 64.0,
+            "dec_calls": 2048.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_f"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+        "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+        "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。",
+        "cli192/runtime/cache.h": "按真实输入长度更新历史和 KV。"
+      },
+      "reason": "70 次减去 6 次，实测 64 次。",
+      "risk": "此版仍由 CPU 持有线性状态，可继续合图但必须保留状态同步。",
+      "next": "选择成对开关做消融，然后比三项合并。",
+      "related": [
+        "FUS-004"
+      ]
+    },
+    {
+      "id": "FUS-004",
+      "title": "三项融合后复算 46 次调用",
+      "aliases": [
+        "C",
+        "P",
+        "F",
+        "46",
+        "fusion_cf",
+        "fusion_cp",
+        "fusion_pf",
+        "fusion"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-004.md",
+      "metrics": [
+        {
+          "label": "fusion_base",
+          "values": {
+            "samples": 6,
+            "per_step": 70.0,
+            "pre_tps": 188.08768330452912,
+            "dec_tps": 22.2196,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_base"
+          }
+        },
+        {
+          "label": "fusion_cf",
+          "values": {
+            "samples": 6,
+            "per_step": 64.0,
+            "pre_tps": 236.00393391100317,
+            "dec_tps": 23.54035,
+            "pre_calls": 64.0,
+            "dec_calls": 2048.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_cf"
+          }
+        },
+        {
+          "label": "fusion_cp",
+          "values": {
+            "samples": 6,
+            "per_step": 52.0,
+            "pre_tps": 249.40664707927348,
+            "dec_tps": 26.708599999999997,
+            "pre_calls": 52.0,
+            "dec_calls": 1664.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_cp"
+          }
+        },
+        {
+          "label": "fusion_pf",
+          "values": {
+            "samples": 6,
+            "per_step": 46.0,
+            "pre_tps": 203.09439037580037,
+            "dec_tps": 28.54165,
+            "pre_calls": 46.0,
+            "dec_calls": 1472.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_pf"
+          }
+        },
+        {
+          "label": "fusion",
+          "values": {
+            "samples": 6,
+            "per_step": 46.0,
+            "pre_tps": 254.34896093758886,
+            "dec_tps": 28.5694,
+            "pre_calls": 46.0,
+            "dec_calls": 1472.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion"
+          }
+        },
+        {
+          "label": "正式同文 gqa",
+          "values": {
+            "samples": 12,
+            "per_step": 70.0,
+            "pre_tps": 175.50341994582547,
+            "dec_tps": 22.09345,
+            "pre_calls": 70.0,
+            "dec_calls": 2240.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "gqa"
+          }
+        },
+        {
+          "label": "正式同文三项合并",
+          "values": {
+            "samples": 12,
+            "per_step": 46.0,
+            "pre_tps": 246.48511914697872,
+            "dec_tps": 28.378549999999997,
+            "pre_calls": 46.0,
+            "dec_calls": 1472.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "fusion"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "用 SDK NRP 图链接 PTQ 投影与静态基础算子。检查导出前后权重和量化参数。",
+        "cli192/tools/prepare.py": "按 C/P/F 选择独立 YAML 和图清单。",
+        "cli192/runtime/chain.h": "按清单把各段与 CPU DeltaNet 的状态连接。"
+      },
+      "reason": "18×2 + 6 + 4 = 46。Conv 主要改善 Prefill，P 与 F 直接减少提交。",
+      "risk": "部分分组负载和启动次序不同。不要混用正式、消融和跨版本平均。",
+      "next": "将剩余边界按 CPU 递归位置画出，再尝试跨层。",
+      "commit": "ff68608",
+      "related": [
+        "FUS-005",
+        "FUS-006"
+      ]
+    },
+    {
+      "id": "FUS-005",
+      "title": "保留 FP32 主残差的对照",
+      "aliases": [
+        "fusion_master",
+        "master",
+        "FP32",
+        "residual"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "baseline",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-005.md",
+      "metrics": [
+        {
+          "label": "图内残差",
+          "values": {
+            "samples": 6,
+            "per_step": 46.0,
+            "pre_tps": 254.34896093758886,
+            "dec_tps": 28.5694,
+            "pre_calls": 46.0,
+            "dec_calls": 1472.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion"
+          }
+        },
+        {
+          "label": "FP32 主残差",
+          "values": {
+            "samples": 6,
+            "per_step": 46.0,
+            "pre_tps": 238.5536197045687,
+            "dec_tps": 28.48685,
+            "pre_calls": 46.0,
+            "dec_calls": 1472.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "ablate",
+            "variant": "fusion_master"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_fusion.py": "master 将两支 INT16 输出给 CPU 累加，图内残差继续服务归一化。",
+        "cli192/runtime/chain.h": "追踪残差跨图的走向。"
+      },
+      "reason": "固定短测中两版调用数相同，主残差版未显示吞吐优势。",
+      "risk": "不能仅凭速度判断长期精度是否更稳定。",
+      "next": "仅在长上下文出现残差误差迹象时，以同图、同校准复测。"
+    },
+    {
+      "id": "FUS-006",
+      "title": "按 CPU 递归边界跨层合成 20 次",
+      "aliases": [
+        "chain",
+        "gate",
+        "fast",
+        "opt20",
+        "20"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-006.md",
+      "metrics": [
+        {
+          "label": "chain",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 275.50265700218546,
+            "dec_tps": 41.28525,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "chain"
+          }
+        },
+        {
+          "label": "gate",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 323.57890645980046,
+            "dec_tps": 42.6586,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "gate"
+          }
+        },
+        {
+          "label": "fast",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 711.6748009901208,
+            "dec_tps": 43.5329,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "fast"
+          }
+        },
+        {
+          "label": "正式 opt20",
+          "values": {
+            "samples": 12,
+            "per_step": 20.0,
+            "pre_tps": 777.9615845441972,
+            "dec_tps": 44.0099,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "opt20"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_chain.py": "从递归结果开始，接门控、P、可选 F 与下一层 C。词表头暂独立。",
+        "cli192/runtime/chain.h": "串接 18 个段和首投影，读取各层独立状态。",
+        "cli192/tools/prepare_chain.py": "生成静态条目与词表头清单。"
+      },
+      "reason": "20 次保留 18 次 CPU 状态依赖，并减少了多张只传中间值的图。",
+      "risk": "chain、gate、fast 的差额还含线程和门控路径，不能用一个百分比代表所有单项收益。",
+      "next": "先合并末段词表，再评估递归状态入图。",
+      "commit": "18bdaa1",
+      "related": [
+        "FUS-007",
+        "DEC-001"
+      ]
+    },
+    {
+      "id": "FUS-007",
+      "title": "将词表头合入末段减少最后一次提交",
+      "aliases": [
+        "opt19",
+        "compact",
+        "tuned19",
+        "19",
+        "head"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-007.md",
+      "metrics": [
+        {
+          "label": "早期 compact",
+          "values": {
+            "samples": 6,
+            "per_step": 19.0,
+            "pre_tps": 716.4500723595793,
+            "dec_tps": 44.48235,
+            "pre_calls": 19.0,
+            "dec_calls": 608.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "compact"
+          }
+        },
+        {
+          "label": "opt20",
+          "values": {
+            "samples": 12,
+            "per_step": 20.0,
+            "pre_tps": 777.9615845441972,
+            "dec_tps": 44.0099,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "opt20"
+          }
+        },
+        {
+          "label": "opt19",
+          "values": {
+            "samples": 12,
+            "per_step": 19.0,
+            "pre_tps": 789.7653782575172,
+            "dec_tps": 44.91105,
+            "pre_calls": 19.0,
+            "dec_calls": 608.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "opt19"
+          }
+        },
+        {
+          "label": "opttuned",
+          "values": {
+            "samples": 12,
+            "per_step": 20.0,
+            "pre_tps": 779.7302841006162,
+            "dec_tps": 44.074200000000005,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "opttuned"
+          }
+        },
+        {
+          "label": "tuned19",
+          "values": {
+            "samples": 12,
+            "per_step": 19.0,
+            "pre_tps": 780.6282497688303,
+            "dec_tps": 44.89515,
+            "pre_calls": 19.0,
+            "dec_calls": 608.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "formal",
+            "variant": "tuned19"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_chain.py": "SelectLast 选最后有效行，final 接输出归一化与词表头。",
+        "cli192/runtime/chain.h": "Q35_FINAL 走末段直接取词。",
+        "cli192/tools/prepare_chain.py": "compact 对 128t 和 1t 分别生成 19 张。"
+      },
+      "reason": "tuned19 用空间换提交与首段用时。空间优先仍可选 opttuned。",
+      "risk": "38 张图约 771.12 MB，39 张的 20 版约 641.45 MB。非末尾 Prefill 块也计算词表。",
+      "next": "先考虑缓存复用或跳过非末块词表，再比较整机收益。",
+      "commit": "08e9cbb"
+    },
+    {
+      "id": "FUS-008",
+      "title": "将缓冲复用、状态布局和线程拆开测",
+      "aliases": [
+        "optshare",
+        "opttile",
+        "opt8",
+        "Q35_SHARED",
+        "Q35_TILE",
+        "Q35_EIGHT"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-008.md",
+      "metrics": [
+        {
+          "label": "fast",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 711.6748009901208,
+            "dec_tps": 43.5329,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "fast"
+          }
+        },
+        {
+          "label": "optshare",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 716.1674807335597,
+            "dec_tps": 43.3745,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "optshare"
+          }
+        },
+        {
+          "label": "opttile",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 719.6490305432924,
+            "dec_tps": 44.0711,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "opttile"
+          }
+        },
+        {
+          "label": "opt8",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 745.5696357021327,
+            "dec_tps": 43.5224,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "opt8"
+          }
+        },
+        {
+          "label": "opt20",
+          "values": {
+            "samples": 6,
+            "per_step": 20.0,
+            "pre_tps": 789.8440165611848,
+            "dec_tps": 44.1319,
+            "pre_calls": 20.0,
+            "dec_calls": 640.0
+          },
+          "source": "experiments/evidence/fusion.csv",
+          "where": {
+            "case": "short",
+            "variant": "opt20"
+          }
+        },
+        {
+          "label": "1-1",
+          "values": {
+            "samples": 6,
+            "pre_threads": 1.0,
+            "dec_threads": 1.0,
+            "pre_tps": 447.831364450814,
+            "dec_tps": 43.495599999999996
+          },
+          "source": "experiments/evidence/threads.csv",
+          "where": {
+            "variant": "1-1"
+          }
+        },
+        {
+          "label": "4-1",
+          "values": {
+            "samples": 6,
+            "pre_threads": 4.0,
+            "dec_threads": 1.0,
+            "pre_tps": 714.9569227085381,
+            "dec_tps": 43.61275
+          },
+          "source": "experiments/evidence/threads.csv",
+          "where": {
+            "variant": "4-1"
+          }
+        },
+        {
+          "label": "4-4",
+          "values": {
+            "samples": 6,
+            "pre_threads": 4.0,
+            "dec_threads": 4.0,
+            "pre_tps": 665.4005472991537,
+            "dec_tps": 41.772149999999996
+          },
+          "source": "experiments/evidence/threads.csv",
+          "where": {
+            "variant": "4-4"
+          }
+        },
+        {
+          "label": "8-1",
+          "values": {
+            "samples": 6,
+            "pre_threads": 8.0,
+            "dec_threads": 1.0,
+            "pre_tps": 754.3459790923282,
+            "dec_tps": 43.5374
+          },
+          "source": "experiments/evidence/threads.csv",
+          "where": {
+            "variant": "8-1"
+          }
+        }
+      ],
+      "files": {
+        "cli192/runtime/backend.h": "共享部分 IOBuffer，仍按层管理 KV。",
+        "cli192/runtime/state.h": "按 32 列存 FP32 状态，读取连续工作集。",
+        "cli192/runtime/pool.h": "Prefill 跨头并行而 Decode 默认单线程。",
+        "cli192/runtime/chain.h": "按阶段连接残差和位置数据。"
+      },
+      "reason": "Prefill 对线程更敏感，短 Decode 通常不能摊平额外工作线程。保留实际 8/1 对照。",
+      "risk": "IOBuffer 共享不涉及 extract-shared 权重。更换设备或调度策略时需要重新测量。",
+      "next": "按真实负载单独扫线程数，固定起始温度并记录慢轮。",
+      "commit": "08e9cbb",
+      "related": [
+        "CPU-001",
+        "DEC-004",
+        "FUS-010"
+      ]
+    },
+    {
+      "id": "FUS-009",
+      "title": "重校准 124 个语言投影并复核固定历史",
+      "aliases": [
+        "tuned",
+        "opttuned",
+        "tuned19",
+        "124",
+        "GPTQ"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "replay",
+      "decision": "use",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-009.md",
+      "metrics": [
+        {
+          "label": "opt19 long",
+          "values": {
+            "positions": 129,
+            "matches": 104,
+            "mean_kl": 0.3169324112047368,
+            "min_cosine": 0.8167046993033505
+          },
+          "source": "experiments/evidence/teacher.json",
+          "where": {
+            "baseline": "reference",
+            "variant": "opt19",
+            "suite": "long"
+          }
+        },
+        {
+          "label": "opt19 short",
+          "values": {
+            "positions": 39,
+            "matches": 25,
+            "mean_kl": 0.513685086336243,
+            "min_cosine": 0.6500421966517635
+          },
+          "source": "experiments/evidence/teacher.json",
+          "where": {
+            "baseline": "reference",
+            "variant": "opt19",
+            "suite": "short"
+          }
+        },
+        {
+          "label": "tuned19 long",
+          "values": {
+            "positions": 129,
+            "matches": 121,
+            "mean_kl": 0.1122438987667634,
+            "min_cosine": 0.803667259305548
+          },
+          "source": "experiments/evidence/teacher.json",
+          "where": {
+            "baseline": "reference",
+            "variant": "tuned19",
+            "suite": "long"
+          }
+        },
+        {
+          "label": "tuned19 short",
+          "values": {
+            "positions": 39,
+            "matches": 33,
+            "mean_kl": 0.1006941636625446,
+            "min_cosine": 0.9291003951196587
+          },
+          "source": "experiments/evidence/teacher.json",
+          "where": {
+            "baseline": "reference",
+            "variant": "tuned19",
+            "suite": "short"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_calibrate.py": "逐输出通道裁剪与误差补偿，保留 INT16 激活参数。",
+        "cli192/tools/tuned19.sh": "重建带末段词表头的两个静态形状。",
+        "sdk342/scripts/calibration.py": "生成中英文校准和评估输入。"
+      },
+      "reason": "长题和短题的首选 ID 命中与 KL 均改善，长题最小余弦却略降。",
+      "risk": "少量参考题不代表通用准确率。与 20 次版选型时还要比较体积和稳态。",
+      "next": "加入不同语言、长上下文和未见模板，再按任务报告实际错误。",
+      "commit": "08e9cbb",
+      "related": [
+        "FUS-007",
+        "PRE-006"
+      ]
+    },
+    {
+      "id": "FUS-010",
+      "title": "拒绝未通过加载的静态共享权重",
+      "aliases": [
+        "shared19",
+        "extract-shared",
+        "fd=-1"
+      ],
+      "group": "语言合图与调用开销",
+      "stage": "load",
+      "decision": "reject",
+      "record": "experiments/records/20-fusion.json",
+      "lesson": "experiments/lessons/FUS-010.md",
+      "metrics": [
+        {
+          "label": "加载故障",
+          "values": {
+            "main": "ERROR NP8",
+            "runtime": "NeuroPilot API error (4, jni/prebuilt/src/executor/neuron_usdk_executor.cpp, line 298)"
+          },
+          "source": "experiments/evidence/faults.json",
+          "path": [
+            "shared"
+          ]
+        }
+      ],
+      "files": {
+        "changes/cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp.json": "跟踪模型二进制和缓冲传给 uSDK。",
+        "cli192/tools/build.sh": "核对实际链接的 runtime 与适配器版本。",
+        "experiments/evidence/faults.json": "保留两个真实入口的首条错误，原日志仍在 Fusion/experimental。"
+      },
+      "reason": "共享版加载失败。正式包保留独立权重数据。",
+      "risk": "文件更小不能证明可用，运行时能否正确共享需要同版 SDK 接口支持。",
+      "next": "只有更新并验证同版模型加载契约后才重试。",
+      "commit": "ff68608",
+      "related": [
+        "FUS-007",
+        "FUS-008"
+      ]
+    },
+    {
+      "id": "VIS-001",
+      "title": "让纯文本独立运行，按需开启视觉",
+      "aliases": [
+        "vision=off",
+        "vision=on",
+        "off",
+        "on",
+        "纯文本"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-001.md",
+      "metrics": [
+        {
+          "label": "off 0 图",
+          "values": {
+            "text_tokens": 128,
+            "image_tokens": 0,
+            "vision_calls": 0,
+            "vision_ms": 0.0
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "off",
+            "profile": 0,
+            "group": "short"
+          }
+        },
+        {
+          "label": "cal4 1 图",
+          "values": {
+            "text_tokens": 62,
+            "image_tokens": 0,
+            "vision_calls": 0,
+            "vision_ms": 0.0
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "cal4",
+            "profile": 1,
+            "group": "same_text"
+          }
+        },
+        {
+          "label": "独立文本包",
+          "values": {
+            "samples": 5,
+            "image_tokens": 0.0,
+            "vision_init_ms": 0.0,
+            "vision_ms": 0.0,
+            "prefill_tps": 1225.16176,
+            "decode_tps": 54.4519
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133912_203614",
+            "log": "b1_30000_25000_0_run"
+          }
+        }
+      ],
+      "files": {
+        "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+        "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+        "vision/src/package.py": "分开组织基础语言包和可选编码器。",
+        "cli192/runtime/q35_cli.h": "按开关接入请求内视觉处理。",
+        "sdk342/mtk_llm_sdk/models/llm/modeling_qwen35.py": "区分语言和视觉分段。"
+      },
+      "reason": "独立文本包能完成推理。图文按请求额外执行一次编码，生成阶段不会重复编码。",
+      "risk": "前两行来自早期 19 图测试，第三行来自后续 1+1，不跨批次归因。",
+      "next": "任何新增配置都要单独测试移除视觉工件后的文本路径。",
+      "commit": "4431309",
+      "related": [
+        "VIS-002",
+        "VIS-009"
+      ]
+    },
+    {
+      "id": "VIS-002",
+      "title": "从原始像素到 64 个图像位置",
+      "aliases": [
+        "preprocessor",
+        "resize",
+        "RGB",
+        "patch",
+        "像素"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-002.md",
+      "metrics": [
+        {
+          "label": "dog.jpg",
+          "values": {
+            "source_width": 1546,
+            "source_height": 1213,
+            "source_pixels": 1875298,
+            "resize_filter": "bicubic"
+          },
+          "source": "vision/evidence/prefill_recheck/summary.json",
+          "path": [
+            "preprocessor",
+            "images",
+            "dog.jpg"
+          ]
+        },
+        {
+          "label": "portrait.jpg",
+          "values": {
+            "source_width": 512,
+            "source_height": 600,
+            "source_pixels": 307200,
+            "resize_filter": "bicubic"
+          },
+          "source": "vision/evidence/prefill_recheck/summary.json",
+          "path": [
+            "preprocessor",
+            "images",
+            "portrait.jpg"
+          ]
+        },
+        {
+          "label": "固定输入",
+          "values": {
+            "input_width": 256,
+            "input_height": 256,
+            "input_pixels": 65536,
+            "rgb_bytes": 196608,
+            "patches": 256,
+            "features": 1536,
+            "merged_tokens": 64
+          },
+          "source": "vision/evidence/prefill_recheck/summary.json",
+          "path": [
+            "preprocessor"
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+        "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+        "sdk342/mtk_llm_sdk/q35_vision.py": "连接 Patch 投影、位置编码、12 层视觉块与合并投影。"
+      },
+      "reason": "固定链路可重放，图像占位数由 16×16 网格做 2×2 合并得到 8×8。",
+      "risk": "固定缩放可能扭曲宽高比，未覆盖多图、视频或多种动态分辨率。",
+      "next": "增加极端宽高比、文字和计数样本，先量化预处理损失。",
+      "commit": "4431309"
+    },
+    {
+      "id": "VIS-003",
+      "title": "分开管理 MRoPE 坐标与 KV 长度",
+      "aliases": [
+        "MRoPE",
+        "position",
+        "64",
+        "8",
+        "grid"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-003.md",
+      "metrics": [
+        {
+          "label": "cal4 1 图",
+          "values": {
+            "prompt": 128,
+            "text_tokens": 64,
+            "image_tokens": 64,
+            "decode": 32,
+            "cache": 160,
+            "logical": 104
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "cal4",
+            "profile": 1,
+            "group": "short"
+          }
+        },
+        {
+          "label": "cal4 1 图",
+          "values": {
+            "prompt": 1016,
+            "decode": 8,
+            "cache": 1024,
+            "logical": 968
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "cal4",
+            "profile": 1,
+            "group": "context"
+          }
+        },
+        {
+          "label": "跨图像块回归",
+          "values": {
+            "requests": 12,
+            "equal": 12
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "multi_image"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/runtime/vision.h": "图像每行每列分别设置空间坐标，维护占位符区间。",
+        "cli192/runtime/hybrid.h": "从逻辑坐标产生旋转表，用物理索引构造因果 mask。",
+        "cli192/runtime/vision_test.cpp": "遍历跨块切分并校验图像嵌入顺序、mask 和位置。"
+      },
+      "reason": "位置与缓存分离后，可以正确跨过图像区和 128t 块尾。",
+      "risk": "差值 56 只适用于当前单图、64 个图像 token。不能把它写成通用 Dense 常量。",
+      "next": "若改变分辨率，按新的网格重新推导推进量并重跑全部切点。",
+      "commit": "4431309"
+    },
+    {
+      "id": "VIS-004",
+      "title": "把视觉投影和注意力连接成整图",
+      "aliases": [
+        "vgroup14_0",
+        "1/4/14",
+        "DMA",
+        "vision"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-004.md",
+      "metrics": [
+        {
+          "label": "cal4 编译结果",
+          "values": {
+            "steps": 1,
+            "conv2d": 51,
+            "bmm": 24,
+            "softmax": 12,
+            "bytes": 52282983
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "cal4",
+            "single_graph"
+          ]
+        },
+        {
+          "label": "cal4 1 图",
+          "values": {
+            "samples": 12,
+            "vision_calls": 1,
+            "vision_ms": 45.312385,
+            "prefill_tps": 801.5029845603758,
+            "decode_tps": 44.677949999999996
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "cal4",
+            "profile": 1,
+            "group": "short"
+          }
+        },
+        {
+          "label": "cal4 4 图",
+          "values": {
+            "samples": 3,
+            "vision_calls": 4,
+            "vision_ms": 47.605231,
+            "prefill_tps": 719.5821925894278,
+            "decode_tps": 44.8468
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "cal4",
+            "profile": 4,
+            "group": "short"
+          }
+        },
+        {
+          "label": "cal4 14 图",
+          "values": {
+            "samples": 3,
+            "vision_calls": 14,
+            "vision_ms": 54.032308,
+            "prefill_tps": 756.5011820330969,
+            "decode_tps": 45.0967
+          },
+          "source": "vision/evidence/device.csv",
+          "where": {
+            "precision": "cal4",
+            "profile": 14,
+            "group": "short"
+          }
+        },
+        {
+          "label": "四种精度合计诊断",
+          "values": {
+            "identical_profile_groups": 12,
+            "checked_logit_positions": 165
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "counts"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_vision.py": "将 Patch、12 个视觉块与 Merger 按 1、4、14 张图导出。",
+        "cli192/runtime/vision.h": "多图模式借用上一段输出缓冲，末段 FP16 批量转 FP32。",
+        "vision/src/bench_device.py": "正式计时与分层诊断使用不同进程。"
+      },
+      "reason": "这组 cal4 单图耗时最低，分段版本保留作定位。",
+      "risk": "分段短测样本较少，语言图相同，不能将 Decode 波动归因于视觉合图。",
+      "next": "新增精度时从同输入 14 段开始，再确认单图等价。",
+      "commit": "b91e0ad"
+    },
+    {
+      "id": "VIS-005",
+      "title": "定位 Merger 归约的半精度溢出",
+      "aliases": [
+        "Merger",
+        "1/32",
+        "方差",
+        "FP16"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-005.md",
+      "metrics": [
+        {
+          "label": "dog before",
+          "values": {
+            "cumulative_cosine": 0.8727544628923699,
+            "same_input_cosine": 0.8730218470208068,
+            "same_input_rmse": 0.07934594961274816
+          },
+          "source": "vision/evidence/alignment.csv",
+          "where": {
+            "revision": "before",
+            "image": "dog",
+            "graph": "vmerge"
+          }
+        },
+        {
+          "label": "dog after",
+          "values": {
+            "cumulative_cosine": 0.9997432611231901,
+            "same_input_cosine": 0.9999145709790069,
+            "same_input_rmse": 0.0021429445987343797
+          },
+          "source": "vision/evidence/alignment.csv",
+          "where": {
+            "revision": "after",
+            "image": "dog",
+            "graph": "vmerge"
+          }
+        },
+        {
+          "label": "portrait before",
+          "values": {
+            "cumulative_cosine": 0.9307992697702867,
+            "same_input_cosine": 0.9308919267241869,
+            "same_input_rmse": 0.07136964815655153
+          },
+          "source": "vision/evidence/alignment.csv",
+          "where": {
+            "revision": "before",
+            "image": "portrait",
+            "graph": "vmerge"
+          }
+        },
+        {
+          "label": "portrait after",
+          "values": {
+            "cumulative_cosine": 0.9998127751571537,
+            "same_input_cosine": 0.9999164066318988,
+            "same_input_rmse": 0.0024372741070152358
+          },
+          "source": "vision/evidence/alignment.csv",
+          "where": {
+            "revision": "after",
+            "image": "portrait",
+            "graph": "vmerge"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_vision.py": "在 Merger 的归一化中将中心化值除以 32，求均方后乘回 1024。",
+        "vision/src/diagnose_device.py": "保存每个阶段的真实输入与输出。",
+        "vision/src/compare_stages.py": "把同一份输入送回 SDK 解释器，分开看本层和累计误差。"
+      },
+      "reason": "两例同输入余弦都提升至约 0.9999，保留局部缩放修复。",
+      "risk": "这组证据来自 W8 故障定位，不表示 W4 量化误差也消失。",
+      "next": "对更高动态范围图片复查平方前峰值以及还原后的有限性。",
+      "commit": "d9d2fb5",
+      "precision": "视觉 W8 对照，浮点归约"
+    },
+    {
+      "id": "VIS-006",
+      "title": "用单层 W8 替换找到敏感层",
+      "aliases": [
+        "mix",
+        "sensitivity",
+        "0/2/10/11",
+        "W8"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "baseline",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-006.md",
+      "metrics": [
+        {
+          "label": "all4",
+          "values": {
+            "mean_cos": 0.8284503623371183,
+            "both_correct": "True",
+            "bytes": 52824178
+          },
+          "source": "vision/evidence/sensitivity.csv",
+          "where": {
+            "case": "all4"
+          }
+        },
+        {
+          "label": "only_vblock10",
+          "values": {
+            "mean_cos": 0.8522052277835765,
+            "both_correct": "True",
+            "bytes": 56287988
+          },
+          "source": "vision/evidence/sensitivity.csv",
+          "where": {
+            "case": "only_vblock10"
+          }
+        },
+        {
+          "label": "top2",
+          "values": {
+            "mean_cos": 0.8694272972320137,
+            "both_correct": "True",
+            "bytes": 59751798
+          },
+          "source": "vision/evidence/sensitivity.csv",
+          "where": {
+            "case": "top2"
+          }
+        },
+        {
+          "label": "top3",
+          "values": {
+            "mean_cos": 0.8790346982407543,
+            "both_correct": "True",
+            "bytes": 63215608
+          },
+          "source": "vision/evidence/sensitivity.csv",
+          "where": {
+            "case": "top3"
+          }
+        },
+        {
+          "label": "top4",
+          "values": {
+            "mean_cos": 0.8982571502028623,
+            "both_correct": "True",
+            "bytes": 66679418
+          },
+          "source": "vision/evidence/sensitivity.csv",
+          "where": {
+            "case": "top4"
+          }
+        },
+        {
+          "label": "all8",
+          "values": {
+            "mean_cos": 0.9962375253225992,
+            "both_correct": "True",
+            "bytes": 101215964
+          },
+          "source": "vision/evidence/sensitivity.csv",
+          "where": {
+            "case": "all8"
+          }
+        }
+      ],
+      "files": {
+        "vision/src/sensitivity.py": "用分段图分别替换 Patch、单个视觉块和 Merger。",
+        "sdk342/mtk_llm_sdk/q35_vision.py": "mix 只让第 0、2、10、11 层投影保留 W8。"
+      },
+      "reason": "第 10 层单独恢复效果突出。四层混合可作对照，后续优先评估重校准 W4。",
+      "risk": "两张选层图参与过早期校准，不能用于估算独立集准确率。",
+      "next": "遇到校准后仍敏感的任务，重新评估同体积预算下的混合精度。",
+      "commit": "16b3c5e",
+      "precision": "W4A16 与局部 W8 投影",
+      "related": [
+        "VIS-007"
+      ]
+    },
+    {
+      "id": "VIS-007",
+      "title": "重校准 51 个 W4 视觉投影",
+      "aliases": [
+        "cal4",
+        "GPTQ",
+        "校准",
+        "51"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-007.md",
+      "metrics": [
+        {
+          "label": "w4 独立八图",
+          "values": {
+            "count": 8,
+            "correct": 8,
+            "mean_cosine": 0.8148510696103203
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "holdout",
+            "w4"
+          ]
+        },
+        {
+          "label": "mix 独立八图",
+          "values": {
+            "count": 8,
+            "correct": 8,
+            "mean_cosine": 0.8961142197179801
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "holdout",
+            "mix"
+          ]
+        },
+        {
+          "label": "w8 独立八图",
+          "values": {
+            "count": 8,
+            "correct": 8,
+            "mean_cosine": 0.9978651510147076
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "holdout",
+            "w8"
+          ]
+        },
+        {
+          "label": "cal4 独立八图",
+          "values": {
+            "count": 8,
+            "correct": 8,
+            "mean_cosine": 0.933373181634208
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "holdout",
+            "cal4"
+          ]
+        },
+        {
+          "label": "w4 单图",
+          "values": {
+            "bytes": 52282983,
+            "ncc_s": 3.9660725349967834
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "w4",
+            "single_graph"
+          ]
+        },
+        {
+          "label": "cal4 单图",
+          "values": {
+            "bytes": 52282983,
+            "ncc_s": 4.64026064099744
+          },
+          "source": "vision/evidence/summary.json",
+          "path": [
+            "cal4",
+            "single_graph"
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/vision_calibration.py": "用 12 张图、对应翻转和 4 纯色块收集 28 组激活。",
+        "sdk342/mtk_llm_sdk/q35_vision_calibrate.py": "按二阶矩、阻尼与逐通道裁剪重拟合权重，同步重编码偏置。",
+        "sdk342/mtk_llm_sdk/q35_vision.py": "显式选择 cal4 时读入重校准投影。",
+        "vision/src/holdout.py": "用没有参与新校准的八张图验证。"
+      },
+      "reason": "cal4 维持 W4 单图体积，独立集平均余弦由约 0.815 提高到 0.933，后续 1+1 图文实验显式采用。",
+      "risk": "八张图上分类全对无法区分全部方案，不能推断开放图文问答质量。",
+      "next": "加入 OCR、计数和细粒度识别，再比较 W4 与混合精度。",
+      "commit": "5f58d5b"
+    },
+    {
+      "id": "VIS-008",
+      "title": "分别计时 JPEG、板端预处理和视觉推理",
+      "aliases": [
+        "inference_time",
+        "vision_ms",
+        "JPEG",
+        "cal4",
+        "1+1"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-008.md",
+      "metrics": [
+        {
+          "label": "固定 RGB 的 1+1",
+          "values": {
+            "samples": 5,
+            "text_tokens": 64.0,
+            "image_tokens": 64.0,
+            "rgb_read_ms": 0.243385,
+            "patch_ms": 0.152923,
+            "vision_preprocess_ms": 0.401154,
+            "vision_inference_ms": 44.371308,
+            "vision_ms": 45.506461,
+            "prefill_ms": 103.322,
+            "prefill_tps": 1238.845551,
+            "decode_tps": 54.3358,
+            "request_first_ms": 149.201539
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133315_419475",
+            "log": "b1_30000_25000_0_run"
+          }
+        },
+        {
+          "label": "独立单次 JPG",
+          "values": {
+            "samples": 1,
+            "host_decode_rgb_ms": 18.563594,
+            "host_resize_ms": 8.004784,
+            "host_pack_write_ms": 1.956321,
+            "host_image_to_rgb_ms": 28.524699,
+            "vision_inference_ms": 46.997846,
+            "vision_ms": 47.966077
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133847_998302",
+            "log": "b1_30000_25000_0_prompt"
+          }
+        }
+      ],
+      "files": {
+        "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+        "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+        "vision/src/metrics.py": "核验图像尺寸、RGB 字节、各计时总和与视觉提交数。",
+        "vision/src/report_prefill.py": "把主机和板端指标、正式轮与独立 JPEG 请求分开。"
+      },
+      "reason": "图文 1+1 的同步编码约 44.37 ms。报告另列视觉总耗时和板端请求至首 ID。",
+      "risk": "各列是独立中位数，不能把它们直接相加。主机处理和传输未计入板端首 ID。",
+      "next": "若优化图像输入，保持原图、RGB 哈希和 token 数一致，分别测两端。",
+      "commit": "1fb82aa",
+      "related": [
+        "VIS-002",
+        "PRE-004"
+      ]
+    },
+    {
+      "id": "VIS-009",
+      "title": "同一问题换图再换回",
+      "aliases": [
+        "dog",
+        "person",
+        "换图",
+        "embedding"
+      ],
+      "group": "视觉与量化",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/30-vision.json",
+      "lesson": "experiments/lessons/VIS-009.md",
+      "metrics": [
+        {
+          "label": "main_power",
+          "values": {
+            "samples": 3,
+            "sources": "['dog.jpg', 'portrait.jpg']",
+            "outputs": "['dog', 'person', 'dog']",
+            "text_tokens": 34.0,
+            "image_tokens": 64.0
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133408_268229",
+            "log": "b1_30000_25000_0_class"
+          }
+        },
+        {
+          "label": "原版 main",
+          "values": {
+            "samples": 3,
+            "sources": "['dog.jpg', 'portrait.jpg']",
+            "outputs": "['dog', 'person', 'dog']"
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133759_875235",
+            "log": "b1_0_0_0_class"
+          }
+        },
+        {
+          "label": "图文 128+32 对照",
+          "values": {
+            "free_ids_equal": true,
+            "first_id_saved_ms": 54.85869099999999
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "image128"
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/run.py": "主机分词、图像解码、构造占位符与输入文件。",
+        "cli192/runtime/vision.h": "处理输入图像、注入 embedding，维护图像起止和逻辑坐标。",
+        "vision/src/report_prefill.py": "按顺序检查三次输出和请求的图像标识。",
+        "vision/src/check_prefill.py": "复查图像 embedding 哈希与入口行为。"
+      },
+      "reason": "这组对照支持图像输入确实影响输出，并能在再次输入第一张图片时恢复。",
+      "risk": "这里只覆盖两张真实图片与固定问题，不能证明视觉泛化或多图能力。",
+      "next": "扩展全新图片集与不同提示模板，分开报告语义和字节回归。",
+      "commit": "ea9fae7"
+    },
+    {
+      "id": "GDN-000",
+      "title": "直接双向广播为什么会破坏状态",
+      "aliases": [
+        "step0",
+        "broadcast",
+        "双向广播",
+        "Mul"
+      ],
+      "group": "GDN 原理",
+      "stage": "layer",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-000.md",
+      "metrics": [
+        {
+          "label": "残差 对主机",
+          "values": {
+            "cosine": 0.15952913228205723,
+            "rmse": 0.10127882140941251,
+            "maximum_error": 0.5238404273986816
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "step0",
+            "port": 0
+          }
+        },
+        {
+          "label": "状态 对主机",
+          "values": {
+            "cosine": 0.380540055641789,
+            "rmse": 0.06847554399582174,
+            "maximum_error": 8.773355922050541
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "step0",
+            "port": 1
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "在 DeltaStep.forward 找到衰减、外积和 Q 读出。保留 bmm 与 tile 两条路径。",
+        "vision/src/align_recurrent.py": "按端口核对同一输入下的主机值和 Titan 1 输出。"
+      },
+      "reason": "状态与主机偏差明显。该图不用于后续多步推理。",
+      "risk": "只对这次 NP8 编译和输入成立，不能据此推断所有 Mul 都有缺陷。",
+      "next": "若更换布局，用非对称矩阵比较逐端口数值，再回灌多步。",
+      "related": [
+        "GDN-002",
+        "GDN-027",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-001",
+      "title": "展平衰减与直接广播",
+      "aliases": [
+        "v1",
+        "flatten"
+      ],
+      "group": "递归基础变体",
+      "stage": "model",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-001.md",
+      "metrics": [
+        {
+          "label": "混合链路生成 ID",
+          "values": {
+            "v1_second": 7358,
+            "v2_second": 369
+          },
+          "source": "experiments/evidence/faults.json",
+          "path": [
+            "trace"
+          ]
+        },
+        {
+          "label": "NCC v1",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15479827,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v1"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v1 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "衰减变成二维乘法后，外积仍会同时扩两个轴。",
+      "risk": "此处是混合链路的输出诊断，没有 v1 单层余弦和全图性能结论。",
+      "next": "修复后先比逐头状态，再做多步固定历史回灌。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#1"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-002",
+      "title": "用 BMM 得到可信的外积",
+      "aliases": [
+        "v2",
+        "bmm"
+      ],
+      "group": "递归基础变体",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-002.md",
+      "metrics": [
+        {
+          "label": "首批 v2",
+          "values": {
+            "median_ms": 2.322769,
+            "p95_ms": 2.504539,
+            "residual_cos": 0.9999999999999998,
+            "state_cos": 1.0
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v2"
+          }
+        },
+        {
+          "label": "状态 对主机",
+          "values": {
+            "cosine": 0.9999998896834191,
+            "rmse": 1.3517362360846139e-05,
+            "maximum_error": 0.001376509666442871
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "var2",
+            "port": 1
+          }
+        },
+        {
+          "label": "NCC v2",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15549837,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v2"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "kernel=bmm 对照路径。",
+        "experiments/evidence/variants.json": "按 v2 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。",
+        "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+      },
+      "reason": "同一输入的状态与主机高度一致。后续回放以它的板端 trace 作参照。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "commit": "775cc16",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#2"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-003",
+      "title": "展平衰减后使用 BMM 外积",
+      "aliases": [
+        "v3",
+        "flatten",
+        "bmm"
+      ],
+      "group": "递归基础变体",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-003.md",
+      "metrics": [
+        {
+          "label": "状态 对主机",
+          "values": {
+            "cosine": 0.9999998896834191,
+            "rmse": 1.3517362360846139e-05,
+            "maximum_error": 0.001376509666442871
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "var3",
+            "port": 1
+          }
+        },
+        {
+          "label": "NCC v3",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15544825,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v3"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v3 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+      },
+      "reason": "和 v2 对主机的状态误差相同，说明这组输入上展平并非必要条件。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#3"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-004",
+      "title": "用逐项乘加计算 K 投影",
+      "aliases": [
+        "v4",
+        "reduce_k"
+      ],
+      "group": "递归基础变体",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-004.md",
+      "metrics": [
+        {
+          "label": "NCC v4",
+          "values": {
+            "result": "no plan",
+            "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <16 x 128 x 1>, input2: <16 x 1 x 128>"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v4"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v4 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "执行计划报不兼容的两路输入，无法把故障单独归因给求和。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#4"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-007",
+      "title": "展平衰减、显式 K 求和与 BMM",
+      "aliases": [
+        "v7",
+        "reduce_k",
+        "bmm"
+      ],
+      "group": "递归基础变体",
+      "stage": "compile",
+      "decision": "defer",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-007.md",
+      "metrics": [
+        {
+          "label": "NCC v7",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15538621,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v7"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v7 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "留有单层 DLA，归档两批回放均未找到 v7，不能判断其时延。",
+      "risk": "当前范围仅到编译，不能推断运行正确性。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#7"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-012",
+      "title": "同时展开 K 和 Q 的求和",
+      "aliases": [
+        "v12",
+        "reduce_kq"
+      ],
+      "group": "递归基础变体",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-012.md",
+      "metrics": [
+        {
+          "label": "NCC v12",
+          "values": {
+            "result": "no plan",
+            "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <16 x 128 x 1>, input2: <16 x 1 x 128>"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v12"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v12 查看 make.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "当前图无法生成计划，可从 v42 的已编译 Tile 版本分离变量。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#12"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-015",
+      "title": "双归约与 BMM 外积组合",
+      "aliases": [
+        "v15",
+        "reduce_kq",
+        "bmm"
+      ],
+      "group": "递归基础变体",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-015.md",
+      "metrics": [
+        {
+          "label": "首批 v15",
+          "values": {
+            "median_ms": 2.377231,
+            "p95_ms": 2.527385,
+            "residual_cos": 0.9999817761619801,
+            "state_cos": 0.9999999998868535
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v15"
+          }
+        },
+        {
+          "label": "状态 对主机",
+          "values": {
+            "cosine": 0.999999889848648,
+            "rmse": 1.3507340349268701e-05,
+            "maximum_error": 0.001376509666442871
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "var15",
+            "port": 1
+          }
+        },
+        {
+          "label": "NCC v15",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15532196,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v15"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v15 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。",
+        "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+      },
+      "reason": "板端状态对齐，首批中位耗时高于 v2。单次比较不足以判断哪项改动导致差异。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "make.py#15"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-016",
+      "title": "联合 K/Q 投影与 BMM 外积",
+      "aliases": [
+        "v16",
+        "paired_bmm"
+      ],
+      "group": "递归基础变体",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-016.md",
+      "metrics": [
+        {
+          "label": "首批 v16",
+          "values": {
+            "median_ms": 2.317231,
+            "p95_ms": 2.458153,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 1.0
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v16"
+          }
+        },
+        {
+          "label": "状态 对主机",
+          "values": {
+            "cosine": 0.9999998896834191,
+            "rmse": 1.3517362360846139e-05,
+            "maximum_error": 0.001376509666442871
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "var16",
+            "port": 1
+          }
+        },
+        {
+          "label": "NCC v16",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15543876,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v16"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v16 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。",
+        "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+      },
+      "reason": "首层状态对齐。与同批 v21 对比，保留配对方式并更换外积后耗时明显降低。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "make.py#16"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-017",
+      "title": "联合投影前展平衰减",
+      "aliases": [
+        "v17",
+        "paired_flatten"
+      ],
+      "group": "递归基础变体",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-017.md",
+      "metrics": [
+        {
+          "label": "状态 对主机",
+          "values": {
+            "cosine": 0.9999998896834191,
+            "rmse": 1.3517362360846139e-05,
+            "maximum_error": 0.001376509666442871
+          },
+          "source": "experiments/evidence/broadcast.csv",
+          "where": {
+            "case": "var17",
+            "port": 1
+          }
+        },
+        {
+          "label": "NCC v17",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15538880,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v17"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v17 查看 make.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/align_recurrent.py": "检查 d0_add 对应的 1 号端口，和主机对齐。"
+      },
+      "reason": "有首层逐端口对照，缺少同批 41 轮时延，保留为投影布局对照。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "make.py#17"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-020",
+      "title": "利用 A−A 扩展写入向量",
+      "aliases": [
+        "v20",
+        "cancel_a"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-020.md",
+      "metrics": [
+        {
+          "label": "首批 v20",
+          "values": {
+            "median_ms": 1.159077,
+            "p95_ms": 1.268308,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v20"
+          }
+        },
+        {
+          "label": "NCC v20",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15480298,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v20"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v20 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "额外读 A 在图上可见，编译器也可能消去零项。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#20"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-021",
+      "title": "联合 K/Q 读取衰减状态与 Tile 外积",
+      "aliases": [
+        "v21",
+        "paired",
+        "paired_tile"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "candidate",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-021.md",
+      "metrics": [
+        {
+          "label": "首批 v21",
+          "values": {
+            "median_ms": 1.132846,
+            "p95_ms": 1.255077,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v21"
+          }
+        },
+        {
+          "label": "第二批 v21",
+          "values": {
+            "median_ms": 1.133231,
+            "p95_ms": 1.264,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v21"
+          }
+        },
+        {
+          "label": "第二批 v40",
+          "values": {
+            "median_ms": 1.152077,
+            "p95_ms": 1.274462,
+            "residual_cos": 0.9999975586363026,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v40"
+          }
+        },
+        {
+          "label": "NCC v21",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15481182,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v21"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "kernel=paired 先衰减再合并 K/Q，Δ 走 repeat。",
+        "experiments/evidence/variants.json": "按 v21 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "第二批与 v40 同场，中位时延少约 1.64%。未找到当时未继续采用的原因，也没有 18 层同算法实测。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "先对同一批真实输入复核多步状态，再适配 18 层图。当前 128t 单图入口仅接受 tile，需单独处理这一限制。",
+      "commit": "775cc16",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#21"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-040",
+        "GDN-100",
+        "DEC-001"
+      ]
+    },
+    {
+      "id": "GDN-022",
+      "title": "用常量零矩阵展开 Δ",
+      "aliases": [
+        "v22",
+        "zeros_like"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-022.md",
+      "metrics": [
+        {
+          "label": "首批 v22",
+          "values": {
+            "median_ms": 1.205462,
+            "p95_ms": 1.266692,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v22"
+          }
+        },
+        {
+          "label": "NCC v22",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 16004146,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v22"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v22 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "状态与 v2 对齐，但同批中位时延较 v21 高。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#22"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-023",
+      "title": "沿行拼接 128 份 Δ",
+      "aliases": [
+        "v23",
+        "cat128"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-023.md",
+      "metrics": [
+        {
+          "label": "首批 v23",
+          "values": {
+            "median_ms": 1.204616,
+            "p95_ms": 1.337231,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v23"
+          }
+        },
+        {
+          "label": "NCC v23",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15517566,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v23"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v23 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "首层状态通过本次对照，时延高于同批 v21。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#23"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-024",
+      "title": "在头轴外增加一维",
+      "aliases": [
+        "v24",
+        "reshape_outer"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "candidate",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-024.md",
+      "metrics": [
+        {
+          "label": "首批 v24",
+          "values": {
+            "median_ms": 1.130769,
+            "p95_ms": 1.236923,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v24"
+          }
+        },
+        {
+          "label": "NCC v24",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 16004146,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v24"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v24 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "首批中位耗时略小于 v21，但第二批没有复测，缺少跨输入和整图证据。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#24"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-025",
+      "title": "在每个头内插入单维",
+      "aliases": [
+        "v25",
+        "reshape_inner"
+      ],
+      "group": "联合投影与外积",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-025.md",
+      "metrics": [
+        {
+          "label": "NCC v25",
+          "values": {
+            "result": "SIGSEGV",
+            "diagnostic": "NCC 进程收到信号 11"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v25"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v25 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "本次 NCC 命令收到 SIGSEGV，日志没有定位到底层算子原因。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#25"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-026",
+      "title": "交换头轴后做广播",
+      "aliases": [
+        "v26",
+        "permute"
+      ],
+      "group": "联合投影与外积",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-026.md",
+      "metrics": [
+        {
+          "label": "NCC v26",
+          "values": {
+            "result": "no plan",
+            "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <128 x 16 x 1>, input2: <1 x 16 x 128>"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v26"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v26 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "MDLA 计划报告两路形状不兼容。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#26"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-027",
+      "title": "按头切片后拼接更新",
+      "aliases": [
+        "v27",
+        "split_heads"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-027.md",
+      "metrics": [
+        {
+          "label": "首批 v27",
+          "values": {
+            "median_ms": 1.12577,
+            "p95_ms": 1.239693,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.21774428437214688
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v27"
+          }
+        },
+        {
+          "label": "NCC v27",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15486168,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v27"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v27 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "当前残差接近 v2，状态余弦仅约 0.218。拒绝回灌。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "修复后先比逐头状态，再做多步固定历史回灌。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#27"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-028",
+      "title": "用最近邻复制 Δ",
+      "aliases": [
+        "v28",
+        "nearest"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-028.md",
+      "metrics": [
+        {
+          "label": "首批 v28",
+          "values": {
+            "median_ms": 1.230462,
+            "p95_ms": 1.355923,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v28"
+          }
+        },
+        {
+          "label": "NCC v28",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15479994,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v28"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v28 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "状态通过首层对照，但本批耗时高于 v21。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#28"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-029",
+      "title": "每 16 行计算一次更新",
+      "aliases": [
+        "v29",
+        "slice16"
+      ],
+      "group": "联合投影与外积",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-029.md",
+      "metrics": [
+        {
+          "label": "NCC v29",
+          "values": {
+            "result": "no plan",
+            "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <16 x 16 x 1>, input2: <16 x 1 x 128>"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v29"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v29 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "本次计划中 16 行的小块仍不支持这种广播。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#29"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-030",
+      "title": "显式复制 K 列",
+      "aliases": [
+        "v30",
+        "tile_k"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-030.md",
+      "metrics": [
+        {
+          "label": "首批 v30",
+          "values": {
+            "median_ms": 1.160308,
+            "p95_ms": 1.304615,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v30"
+          }
+        },
+        {
+          "label": "NCC v30",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15481668,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v30"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v30 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "状态对齐，同批中位时延略高于复制 Δ 的 v21。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#30"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-031",
+      "title": "先反向外积再转置",
+      "aliases": [
+        "v31",
+        "transposed_outer"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-031.md",
+      "metrics": [
+        {
+          "label": "首批 v31",
+          "values": {
+            "median_ms": 1.125615,
+            "p95_ms": 1.231153,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.16299593274204244
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v31"
+          }
+        },
+        {
+          "label": "NCC v31",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15478942,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v31"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v31 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "首层耗时低，状态余弦仅约 0.163。拒绝回灌。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "修复后先比逐头状态，再做多步固定历史回灌。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#31"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-032",
+      "title": "把头轴置于外积中间",
+      "aliases": [
+        "v32",
+        "transpose_heads"
+      ],
+      "group": "联合投影与外积",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-032.md",
+      "metrics": [
+        {
+          "label": "NCC v32",
+          "values": {
+            "result": "no plan",
+            "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <128 x 16 x 1>, input2: <1 x 16 x 128>"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v32"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v32 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "编译器报告形状不兼容，和 v26 的底层输入维度相同。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#32"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-033",
+      "title": "用 A 乘零再加 Δ",
+      "aliases": [
+        "v33",
+        "zero_a"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-033.md",
+      "metrics": [
+        {
+          "label": "首批 v33",
+          "values": {
+            "median_ms": 1.151385,
+            "p95_ms": 1.288615,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v33"
+          }
+        },
+        {
+          "label": "NCC v33",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15480552,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v33"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v33 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "首层正确性接近 v2。未见优于显式 Tile 的整图证据。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#33"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-034",
+      "title": "由原始状态 S−S 构造零矩阵",
+      "aliases": [
+        "v34",
+        "cancel_s"
+      ],
+      "group": "联合投影与外积",
+      "stage": "compile",
+      "decision": "reject",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-034.md",
+      "metrics": [
+        {
+          "label": "NCC v34",
+          "values": {
+            "result": "SIGSEGV",
+            "diagnostic": "NCC 进程收到信号 11"
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v34"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v34 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "NCC 收到 SIGSEGV。该次日志不足以确定是优化器、布局还是其他原因。",
+      "risk": "本次未产生可测的单层工件。不可把 NCC 失败写成真机精度或性能结论。",
+      "next": "保存最小片段、维度和报错，用等价的 Tile 路径作同版本编译对照。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#34"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-035",
+      "title": "加入 10⁻¹² 的小量展开 Δ",
+      "aliases": [
+        "v35",
+        "epsilon"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "defer",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-035.md",
+      "metrics": [
+        {
+          "label": "首批 v35",
+          "values": {
+            "median_ms": 1.157538,
+            "p95_ms": 1.289154,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v35"
+          }
+        },
+        {
+          "label": "NCC v35",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 16004146,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v35"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v35 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "本输入状态对齐。该常量在 FP16 下可能舍入为零，缺少复用价值。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#35"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-036",
+      "title": "外积加偏移后再补偿",
+      "aliases": [
+        "v36",
+        "epsilon_cancel"
+      ],
+      "group": "联合投影与外积",
+      "stage": "layer",
+      "decision": "defer",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-036.md",
+      "metrics": [
+        {
+          "label": "首批 v36",
+          "values": {
+            "median_ms": 1.153461,
+            "p95_ms": 1.309231,
+            "residual_cos": 0.9999813611778182,
+            "state_cos": 0.9999999994765845
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104539_088808",
+            "name": "v36"
+          }
+        },
+        {
+          "label": "NCC v36",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 16005756,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v36"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v36 查看 outer.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "状态接近参照，抵消步骤会引入额外舍入。没有跨步证据。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#36"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-037",
+      "title": "外积探索中的 BMM 对照",
+      "aliases": [
+        "v37",
+        "outer_bmm"
+      ],
+      "group": "联合投影与外积",
+      "stage": "compile",
+      "decision": "defer",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-037.md",
+      "metrics": [
+        {
+          "label": "NCC v37",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15543876,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v37"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v37 查看 outer.py 的源码哈希、编译计划哈希和工件状态。"
+      },
+      "reason": "找到编译产物，没有这份工件的两批回放数据。",
+      "risk": "当前范围仅到编译，不能推断运行正确性。",
+      "next": "需要复测时与 v21 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": true,
+        "decay_before_projection": true,
+        "legacy": "outer.py#37"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-040",
+      "title": "标准更新和 Tile 单向广播",
+      "aliases": [
+        "v40",
+        "tile",
+        "standard_tile"
+      ],
+      "group": "标准更新对照",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-040.md",
+      "metrics": [
+        {
+          "label": "第二批 v40",
+          "values": {
+            "median_ms": 1.152077,
+            "p95_ms": 1.274462,
+            "residual_cos": 0.9999975586363026,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v40"
+          }
+        },
+        {
+          "label": "NCC v40",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15487614,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v40"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "kernel=tile 的标准路径。",
+        "experiments/evidence/variants.json": "按 v40 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "正式 tile 使用同一计算顺序。这里的 v40 工件只做了首层对照，整图计时另见 DEC-001 和 PRE-004。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "沿 DEC-001、PRE-004 查看整图与 CLI 的实际证据。",
+      "commit": "775cc16",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "standard.py#40"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-021",
+        "DEC-001",
+        "PRE-004"
+      ]
+    },
+    {
+      "id": "GDN-041",
+      "title": "标准更新改为复制 K 列",
+      "aliases": [
+        "v41",
+        "standard_tile_k"
+      ],
+      "group": "标准更新对照",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-041.md",
+      "metrics": [
+        {
+          "label": "第二批 v41",
+          "values": {
+            "median_ms": 1.190846,
+            "p95_ms": 1.288307,
+            "residual_cos": 0.9999975586363026,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v41"
+          }
+        },
+        {
+          "label": "NCC v41",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15487582,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v41"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v41 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "状态与 v40 接近，第二批中位耗时略高。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "standard.py#41"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-042",
+      "title": "标准 Tile 展开 K 与 Q 两次归约",
+      "aliases": [
+        "v42",
+        "standard_reduce_kq"
+      ],
+      "group": "标准更新对照",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-042.md",
+      "metrics": [
+        {
+          "label": "第二批 v42",
+          "values": {
+            "median_ms": 1.152231,
+            "p95_ms": 1.268384,
+            "residual_cos": 0.9999818760898568,
+            "state_cos": 0.9999999998839201
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v42"
+          }
+        },
+        {
+          "label": "NCC v42",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15474498,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v42"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v42 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "第二批状态接近参照，耗时与 v40 非常接近，未见可归因的整图优势。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "standard.py#42"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-043",
+      "title": "标准 Tile 只展开 K 归约",
+      "aliases": [
+        "v43",
+        "standard_reduce_k"
+      ],
+      "group": "标准更新对照",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-043.md",
+      "metrics": [
+        {
+          "label": "第二批 v43",
+          "values": {
+            "median_ms": 1.155308,
+            "p95_ms": 1.256846,
+            "residual_cos": 0.9999943554539749,
+            "state_cos": 0.9999999998839201
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v43"
+          }
+        },
+        {
+          "label": "NCC v43",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15480924,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v43"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v43 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "该图能生成计划，状态对齐。不能据 v4 的失败笼统否定显式 K 归约。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "standard.py#43"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-044",
+      "title": "标准更新用 A−A 展开 Δ",
+      "aliases": [
+        "v44",
+        "standard_cancel_a"
+      ],
+      "group": "标准更新对照",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-044.md",
+      "metrics": [
+        {
+          "label": "第二批 v44",
+          "values": {
+            "median_ms": 1.174077,
+            "p95_ms": 1.274385,
+            "residual_cos": 0.9999975586363026,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v44"
+          }
+        },
+        {
+          "label": "NCC v44",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15486698,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v44"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v44 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "同批耗时高于 v40，额外的零项也依赖 A。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "standard.py#44"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-045",
+      "title": "标准 Tile 只展开 Q 归约",
+      "aliases": [
+        "v45",
+        "standard_reduce_q"
+      ],
+      "group": "标准更新对照",
+      "stage": "layer",
+      "decision": "baseline",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-045.md",
+      "metrics": [
+        {
+          "label": "第二批 v45",
+          "values": {
+            "median_ms": 1.167692,
+            "p95_ms": 1.266154,
+            "residual_cos": 0.9999806586519201,
+            "state_cos": 0.9999999999966983
+          },
+          "source": "experiments/evidence/probes.json",
+          "where": {
+            "run": "20261225_104653_629372",
+            "name": "v45"
+          }
+        },
+        {
+          "label": "NCC v45",
+          "values": {
+            "result": "MDLA_5_0",
+            "bytes": 15481410,
+            "steps": 1
+          },
+          "source": "experiments/evidence/variants.json",
+          "where": {
+            "name": "v45"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "以 DeltaStep.forward 为对照。旧变体只在历史试验脚本中存在。",
+        "experiments/evidence/variants.json": "按 v45 查看 standard.py 的源码哈希、编译计划哈希和工件状态。",
+        "vision/src/probe_delta.py": "按原始输入复放，检查残差和 S′。",
+        "cli192/tools/replay_delta.cpp": "同一 uSDK 执行器先预热 5 次，再执行 41 次。"
+      },
+      "reason": "该输入的状态与 v40 接近，但残差和耗时有细微差异。",
+      "risk": "首层输入单一。没有测到硬件访存次数，不能把算式中的访问次数直接折算为整机增益。",
+      "next": "需要复测时与 v40 共用同一真实输入和同批时钟条件，再记录逐步状态。",
+      "algorithm": {
+        "paired_kq": false,
+        "decay_before_projection": true,
+        "legacy": "standard.py#45"
+      },
+      "precision": "W4A16 投影，FP16 状态端口",
+      "related": [
+        "GDN-000",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "GDN-100",
+      "title": "先投影原始 S，再对向量乘 α",
+      "aliases": [
+        "paired_raw",
+        "raw",
+        "原始状态"
+      ],
+      "group": "待验证方案",
+      "stage": "proposed",
+      "decision": "candidate",
+      "record": "experiments/records/40-gdn.json",
+      "lesson": "experiments/lessons/GDN-100.md",
+      "metrics": [],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "拟扩展 DeltaStep.forward 的配对路径，当前分支没有这个内核。",
+        "vision/src/bench_delta.py": "编译、执行、打包选项需要共同核查。现有 paired 与本提案分开登记。"
+      },
+      "reason": "目前仅有公式与对照思路，未生成对应的 DLA 或真机数据。",
+      "risk": "α 是每个头内共享的标量。舍入次序变化和中间张量物化可能抵消收益。",
+      "next": "在同批 v21 与 v40 参照下单独立项，先查每步状态误差，后测端到端速度。",
+      "related": [
+        "GDN-021",
+        "GDN-040"
+      ]
+    },
+    {
+      "id": "PWR-001",
+      "title": "用空等对照定位 30 秒降速",
+      "aliases": [
+        "P0",
+        "wait33",
+        "wait30000",
+        "wait120000",
+        "PowerHAL"
+      ],
+      "group": "持续性能",
+      "stage": "continuous",
+      "decision": "baseline",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/PWR-001.md",
+      "metrics": [
+        {
+          "label": "wait30000",
+          "values": {
+            "requests": 6,
+            "prefill_weighted_tps": 333.036,
+            "decode_weighted_tps": 10.125188
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "groups",
+            "wait30000"
+          ]
+        },
+        {
+          "label": "wait120000",
+          "values": {
+            "requests": 6,
+            "prefill_weighted_tps": 802.58667,
+            "decode_weighted_tps": 35.486118
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "groups",
+            "wait120000"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/runtime/power_window.h": "单调时钟检查申请时长，续期前释放旧句柄，退出时释放。",
+        "cli192/tools/power_main.py": "在独立目录生成 main_power，保留原版 main。",
+        "vision/src/report_delta.py": "按请求开始时间拆分 30 秒前后并统计总耗时。"
+      },
+      "reason": "等待期间没有连续推理，长窗口组仍较快，支持窗口过期是重要因素。",
+      "risk": "测试无法完全隔离温度和系统调度，也不能推出无限续期安全。",
+      "next": "同一起始温度下交错复测，记录窗口与温度变化。",
+      "commit": "2e1d2a6",
+      "related": [
+        "PWR-002"
+      ]
+    },
+    {
+      "id": "PWR-002",
+      "title": "按任务续期并核对释放",
+      "aliases": [
+        "P0",
+        "PowerHAL",
+        "renew",
+        "swap72",
+        "swap72_no_renew"
+      ],
+      "group": "持续性能",
+      "stage": "continuous",
+      "decision": "use",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/PWR-002.md",
+      "metrics": [
+        {
+          "label": "30 秒单次",
+          "values": {
+            "requests": 72,
+            "locks": 1,
+            "renew_ms": 0,
+            "ge30_n": 34,
+            "ge30_decode_tps": 31.086715,
+            "decode_weighted_tps": 40.014402,
+            "last6_decode_median": 30.78425
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "swap72_no_renew",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "30 秒并按需续期",
+          "values": {
+            "requests": 72,
+            "locks": 3,
+            "renew_ms": 25000,
+            "ge30_n": 34,
+            "ge30_decode_tps": 54.658316,
+            "decode_weighted_tps": 54.694807,
+            "last6_decode_median": 54.607
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "swap72",
+            "mode": "off"
+          }
+        }
+      ],
+      "files": {
+        "cli192/runtime/power_window.h": "单调时钟检查申请时长，续期前释放旧句柄，退出时释放。",
+        "cli192/tools/power_main.py": "在独立目录生成 main_power，保留原版 main。",
+        "vision/src/report_delta.py": "按请求开始时间拆分 30 秒前后并统计总耗时。",
+        "cli192/tools/power_window_test.cpp": "用可控时钟模拟续期和析构，检查同一时刻只有一个句柄。"
+      },
+      "reason": "续期组跨过 30 秒后保持较高吞吐，采用显式有界窗口。",
+      "risk": "该实验只有约 56 秒的续期运行。保留系统热保护，不能承诺长期稳态。",
+      "next": "在产品允许的热预算内按相同锁策略比较更长任务，记录起止温度与慢请求。",
+      "commit": "2e1d2a6",
+      "related": [
+        "PWR-001",
+        "PRE-008"
+      ]
+    },
+    {
+      "id": "DEC-000",
+      "title": "先测递归公式和 FP16 回灌",
+      "aliases": [
+        "softplus",
+        "feedback",
+        "FP16",
+        "state"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-000.md",
+      "metrics": [
+        {
+          "label": "主机状态测试",
+          "values": {
+            "steps": 1024,
+            "grid_points": 160001,
+            "softplus_max_abs": 4.76837158203125e-07,
+            "minimum_state_cos": 0.9999977869261312,
+            "minimum_y_cos": 0.9999972271552042,
+            "max_state_error": 0.001806795597076416
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "quality",
+            "state"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "检查 softplus、归一化、缩放以及 S′ 的 FP16 端口。",
+        "vision/src/align_recurrent.py": "用主机公式和实际输入分析误差。"
+      },
+      "reason": "这组数据支持继续测板端状态回灌。",
+      "risk": "这是主机样本，无法排除 MDLA 广播或端口布局错误。",
+      "next": "用真实首层 trace 验证两条端口，见 GDN-000。",
+      "commit": "775cc16",
+      "related": [
+        "GDN-000",
+        "DEC-006"
+      ]
+    },
+    {
+      "id": "DEC-001",
+      "title": "把 18 个递归更新接进一张 1t 图",
+      "aliases": [
+        "P4",
+        "tile",
+        "1t",
+        "单图",
+        "Decode",
+        "d1"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-001.md",
+      "metrics": [
+        {
+          "label": "BMM 与复制",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 806.746417,
+            "decode_tps_p50": 23.8736
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "bmm",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "Tile 与复制",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 804.358618,
+            "decode_tps_p50": 50.8788
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "copy",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "Tile 与交换",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 800.300113,
+            "decode_tps_p50": 54.6909
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "swap_early",
+            "mode": "off"
+          }
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "按层连接状态输入输出、门控、下一段投影和词表头。",
+        "vision/src/recurrent_package.py": "为 1t 导出独立的增量包，检查图和运行库。",
+        "cli192/runtime/recurrent.h": "按照分组解析状态、三帧历史和全注意力端口。"
+      },
+      "reason": "每步一次计算在真机可行。BMM 同样一次提交却较慢，说明图内算子仍决定成本。",
+      "risk": "这里 Prefill 仍为 19 次。CPU 负责位置、掩码、缓存、输入处理和采样。一次 compute 不代表只调用一次 API。",
+      "next": "固定计算图后比较 copy、swap 和 link 的端到端开销。",
+      "commit": "775cc16",
+      "related": [
+        "GDN-040",
+        "DEC-002",
+        "PRE-004"
+      ]
+    },
+    {
+      "id": "DEC-002",
+      "title": "对照复制、缓冲交换和静态回连",
+      "aliases": [
+        "copy",
+        "swap",
+        "link",
+        "state_io"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-002.md",
+      "metrics": [
+        {
+          "label": "复制",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 804.358618,
+            "decode_tps_p50": 50.8788
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "copy",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "交换",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 800.300113,
+            "decode_tps_p50": 54.6909
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "swap_early",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "静态回连",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 813.685167,
+            "decode_tps_p50": 48.2451
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "link_early",
+            "mode": "off"
+          }
+        }
+      ],
+      "files": {
+        "cli192/runtime/recurrent.h": "分离反馈策略，显式记录复制字节和重绑数。",
+        "cli192/runtime/backend.h": "核对 IOBuffer 生命周期与注册。",
+        "vision/src/bench_delta.py": "选择 --io 并复核计数。"
+      },
+      "reason": "当前吞吐优先路径选 swap。减少状态端口重复登记时可以单独评估 link。",
+      "risk": "静态回连只对已验证的矩阵端口成立。卷积历史有重叠读写风险。",
+      "next": "分别统计重绑、DMA 读取和采样，在同温度下复测。",
+      "commit": "4804557",
+      "related": [
+        "DEC-003",
+        "DEC-004",
+        "PWR-002"
+      ]
+    },
+    {
+      "id": "DEC-003",
+      "title": "区分矩阵回连和三帧历史移位",
+      "aliases": [
+        "tile_history",
+        "history_link",
+        "history_swap",
+        "history_copy",
+        "110640"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "model",
+      "decision": "reject",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-003.md",
+      "metrics": [
+        {
+          "label": "已排除的错误实验",
+          "values": {
+            "20261225_110640_777482": "overlapping three-frame history"
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "excluded"
+          ]
+        },
+        {
+          "label": "独立输出后复制",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 803.056634,
+            "decode_tps_p50": 50.8892
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "history_copy",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "独立历史输出与矩阵回连",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 795.105134,
+            "decode_tps_p50": 47.7364
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "history_link",
+            "mode": "off"
+          }
+        },
+        {
+          "label": "独立历史输出与矩阵交换",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 800.01,
+            "decode_tps_p50": 54.5135
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "history_swap",
+            "mode": "off"
+          }
+        }
+      ],
+      "files": {
+        "cli192/runtime/recurrent.h": "为卷积历史保留独立的读取与回写时序。",
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "检查 tile_history 图的历史输出。",
+        "vision/src/report_delta.py": "在 EXCLUDED 中保留原位重叠试验。"
+      },
+      "reason": "原位试验在第二个 Decode 步就出现 logits 差异，第五个输出 ID 分叉。表中速度来自独立历史输出的替代路径。",
+      "risk": "矩阵可以回连的结论不能移植到重叠的切片和拼接操作。",
+      "next": "若能保证读完再写，先做逐步字节对照，再核对多次复位。",
+      "commit": "4804557",
+      "related": [
+        "DEC-002",
+        "FUS-001"
+      ]
+    },
+    {
+      "id": "DEC-004",
+      "title": "按反馈方式选择读取线程",
+      "aliases": [
+        "readers",
+        "swap_short",
+        "copy_threads"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-004.md",
+      "metrics": [
+        {
+          "label": "link 2 线程",
+          "values": {
+            "requests": 5,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 735.146311,
+            "decode_tps_p50": 49.325
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "readers",
+            "mode": "off",
+            "threads": 2
+          }
+        },
+        {
+          "label": "link 4 线程",
+          "values": {
+            "requests": 5,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 736.822109,
+            "decode_tps_p50": 52.6319
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "readers",
+            "mode": "off",
+            "threads": 4
+          }
+        },
+        {
+          "label": "link 8 线程",
+          "values": {
+            "requests": 5,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 733.789276,
+            "decode_tps_p50": 52.0135
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "readers",
+            "mode": "off",
+            "threads": 8
+          }
+        },
+        {
+          "label": "swap 1 线程",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 802.387102,
+            "decode_tps_p50": 54.5996
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "swap_short",
+            "mode": "off",
+            "threads": 1
+          }
+        },
+        {
+          "label": "swap 4 线程",
+          "values": {
+            "requests": 3,
+            "calls_per_decode": 1.0,
+            "prefill_tps_p50": 740.07262,
+            "decode_tps_p50": 45.0716
+          },
+          "source": "vision/evidence/power_delta/power_delta.csv",
+          "where": {
+            "series": "swap_short",
+            "mode": "off",
+            "threads": 4
+          }
+        }
+      ],
+      "files": {
+        "cli192/runtime/pool.h": "复用工作线程读取三帧历史与分片 logits。",
+        "vision/src/bench_delta.py": "固定模式后改变 --copy-threads。"
+      },
+      "reason": "link 可从 4 个读线程获益。swap 的单线程组更快，当前保留 1。",
+      "risk": "不同系列的样本量和当时温度不同，不可仅按整表最高值决定。",
+      "next": "若输入布局或 IO 缓冲改变，重新做同批线程消融。",
+      "commit": "4804557"
+    },
+    {
+      "id": "DEC-005",
+      "title": "用交错运行比较 19 图与 1 图",
+      "aliases": [
+        "ABBA",
+        "calls1",
+        "calls19"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "continuous",
+      "decision": "baseline",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-005.md",
+      "metrics": [
+        {
+          "label": "calls19",
+          "values": {
+            "requests": 80,
+            "calls_per_decode": 19.0,
+            "prefill_weighted_tps": 799.042211,
+            "decode_weighted_tps": 38.871289,
+            "decode_tps_p50": 44.91155
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "groups",
+            "calls19"
+          ]
+        },
+        {
+          "label": "calls1",
+          "values": {
+            "requests": 80,
+            "calls_per_decode": 1.0,
+            "prefill_weighted_tps": 710.056037,
+            "decode_weighted_tps": 52.350154,
+            "decode_tps_p50": 52.3616
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "groups",
+            "calls1"
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/report_delta.py": "按 1、19、19、1 顺序合并四次运行，保留各自慢轮。",
+        "vision/src/bench_delta.py": "分开记录计算、首步、稳定引擎和切换。"
+      },
+      "reason": "单图提高 Decode 吞吐。这批 Prefill 虽用同一份图却出现下降，需要单独排查。",
+      "risk": "两者还有状态精度和读取策略差异。加权值受慢轮影响，不能把全额收益归给一次合图。",
+      "next": "固定反馈方式并交错交换顺序，记录每轮温度和频率状态。",
+      "commit": "ae107ec"
+    },
+    {
+      "id": "DEC-006",
+      "title": "固定历史复测状态与重建包",
+      "aliases": [
+        "teacher_delta",
+        "logits",
+        "rebuild"
+      ],
+      "group": "Decode 与运行时",
+      "stage": "replay",
+      "decision": "use",
+      "record": "experiments/records/50-runtime.json",
+      "lesson": "experiments/lessons/DEC-006.md",
+      "metrics": [
+        {
+          "label": "19 图与 1 图对照及复测",
+          "values": {
+            "evaluated": 185,
+            "common_top1": 185,
+            "identical_logits": 14,
+            "fp32_hits": 165,
+            "retest_top1": 185,
+            "retest_identical_logits": 185
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "quality"
+          ]
+        },
+        {
+          "label": "重建包核对",
+          "values": {
+            "audit": 9,
+            "image": 9
+          },
+          "source": "vision/evidence/power_delta/power_delta.json",
+          "path": [
+            "verification",
+            "matching_logits_of_9",
+            "20261225_113026_983533/b1"
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/teacher_delta.py": "先保存当前完整词表，再回灌同一个指定 ID。",
+        "vision/src/report_delta.py": "比对共同 top-1、完整词表和 FP32 参照。"
+      },
+      "reason": "两种 Decode 的首选 ID 在这些位置一致，但完整词表多数有数值差异。重建包另抽 9 个位置。",
+      "risk": "教学回放不计入速度，样本命中也不能代表通用问答准确率。",
+      "next": "对新状态布局加长非重复序列，先保存分叉前一帧状态。",
+      "commit": "ae107ec",
+      "related": [
+        "PRE-006"
+      ]
+    },
+    {
+      "id": "PRE-001",
+      "title": "识别高次幂解法的状态溢出",
+      "aliases": [
+        "unsafe",
+        "高次幂",
+        "overflow",
+        "REJECTED"
+      ],
+      "group": "单图 Prefill",
+      "stage": "host",
+      "decision": "reject",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-001.md",
+      "metrics": [
+        {
+          "label": "旧图主机探针",
+          "values": {
+            "port": 13,
+            "low": -255754170000.0,
+            "high": 554096400000.0,
+            "reason": "首版递归状态溢出。仅作诊断记录，禁止部署。"
+          },
+          "source": "experiments/evidence/faults.json",
+          "path": [
+            "unsafe"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_prefill.py": "在 DeltaBlock 中对块内依赖作分块下三角求解。",
+        "vision/src/package_prefill.py": "检查求解器、量化尺度、DLA 哈希和 55 入 53 出。",
+        "vision/src/bench_delta.py": "旧溢出图的指纹禁止执行。"
+      },
+      "reason": "检测到输出达 5.54×10¹¹。禁止部署这份图。",
+      "risk": "FP32 仍然有限也可能远超半精度可表示范围。单看 isfinite 会漏报。",
+      "next": "用重复 K 与强写入构造高相关序列，验证替代算法。",
+      "commit": "1fb82aa",
+      "related": [
+        "PRE-002"
+      ]
+    },
+    {
+      "id": "PRE-002",
+      "title": "将串行递归改成分块下三角求解",
+      "aliases": [
+        "block_triangular",
+        "DeltaBlock",
+        "128t"
+      ],
+      "group": "单图 Prefill",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-002.md",
+      "metrics": [
+        {
+          "label": "对照 1",
+          "values": {
+            "valid": 1,
+            "repeated_key": false,
+            "y_error": 1.1920928955078125e-07,
+            "state_error": 1.4901161193847656e-08
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            0
+          ]
+        },
+        {
+          "label": "对照 2",
+          "values": {
+            "valid": 2,
+            "repeated_key": false,
+            "y_error": 1.1920928955078125e-07,
+            "state_error": 4.470348358154297e-08
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            1
+          ]
+        },
+        {
+          "label": "对照 3",
+          "values": {
+            "valid": 63,
+            "repeated_key": false,
+            "y_error": 2.086162567138672e-07,
+            "state_error": 1.7881393432617188e-07
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            2
+          ]
+        },
+        {
+          "label": "对照 4",
+          "values": {
+            "valid": 127,
+            "repeated_key": false,
+            "y_error": 3.818422555923462e-07,
+            "state_error": 2.384185791015625e-07
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            3
+          ]
+        },
+        {
+          "label": "对照 5",
+          "values": {
+            "valid": 128,
+            "repeated_key": false,
+            "y_error": 4.470348358154297e-07,
+            "state_error": 3.725290298461914e-07
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            4
+          ]
+        },
+        {
+          "label": "对照 6",
+          "values": {
+            "valid": 128,
+            "repeated_key": false,
+            "y_error": 4.172325134277344e-07,
+            "state_error": 2.980232238769531e-07
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            5
+          ]
+        },
+        {
+          "label": "对照 7",
+          "values": {
+            "valid": 128,
+            "repeated_key": true,
+            "y_error": 6.556510925292969e-07,
+            "state_error": 6.631016731262207e-07
+          },
+          "source": "vision/evidence/prefill_recheck/block_reference.json",
+          "path": [
+            6
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_prefill.py": "DeltaBlock 用前缀衰减与下三角掩码计算块内依赖。verify 对比逐步 DeltaStep。",
+        "sdk342/mtk_llm_sdk/q35_recurrent.py": "参考路径以 BMM 外积逐个处理有效 token。"
+      },
+      "reason": "七组对照均通过，最大状态绝对误差约 6.63×10⁻⁷，可继续编译。",
+      "risk": "主机对照没有包含板端 FP16 布局和量化后的长序列积累。",
+      "next": "先看 53 号端口的物理布局，再核对每块首尾状态。",
+      "commit": "1fb82aa",
+      "related": [
+        "PRE-001",
+        "PRE-003"
+      ]
+    },
+    {
+      "id": "PRE-003",
+      "title": "核对 uSDK 实际字节和有效行掩码",
+      "aliases": [
+        "port53",
+        "valid",
+        "1024B",
+        "mask"
+      ],
+      "group": "单图 Prefill",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-003.md",
+      "metrics": [
+        {
+          "label": "失败时的输入布局",
+          "values": {
+            "port": 53,
+            "actual_bytes": 1024,
+            "expected_bytes": 256
+          },
+          "source": "experiments/evidence/faults.json",
+          "path": [
+            "port"
+          ]
+        },
+        {
+          "label": "修复后的 128t 图",
+          "values": {
+            "input_ports": 55,
+            "output_ports": 53,
+            "mdla_steps": 1
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json"
+        },
+        {
+          "label": "修复后的 1016+8",
+          "values": {
+            "samples": 2,
+            "prompt": 1016.0,
+            "decode": 8.0,
+            "pre_calls": 8.0
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133408_268229",
+            "log": "b1_30000_25000_0_edge"
+          }
+        }
+      ],
+      "files": {
+        "vision/src/package_prefill.py": "把逻辑 256 字节调整到本设备实测 1024 字节。",
+        "cli192/runtime/prefill.h": "以 valid[4*i] 写每行第一个通道，另一个端口选择末有效行。"
+      },
+      "reason": "调整分配与步幅后，单图能完成跨块请求。",
+      "risk": "该偏移只适用于已验收的这份图和目标布局。切勿照搬到其他端口或型号。",
+      "next": "重新编译或改掩码布局后，重查端口字节和边界用例。",
+      "commit": "1fb82aa"
+    },
+    {
+      "id": "PRE-004",
+      "title": "从 19+1 到 1+1，按阶段读懂速度",
+      "aliases": [
+        "1+1",
+        "prefill",
+        "128t",
+        "19+1",
+        "main_power"
+      ],
+      "group": "单图 Prefill",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-004.md",
+      "metrics": [
+        {
+          "label": "128t 编译",
+          "values": {
+            "solver": "block_triangular",
+            "w4": 124,
+            "seconds": 152.65711125799862,
+            "bytes": 393992832
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "compile"
+          ]
+        },
+        {
+          "label": "纯文本 19+1",
+          "values": {
+            "samples": 5,
+            "pre_calls": 19.0,
+            "dec_calls": 32.0,
+            "prefill_ms": 158.209,
+            "prefill_tps": 809.056375,
+            "decode_ms_est": 582.74846,
+            "decode_tps": 54.9122,
+            "request_first_ms": 158.872384
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133035_553589",
+            "log": "b1_30000_25000_0_text"
+          }
+        },
+        {
+          "label": "纯文本 1+1",
+          "values": {
+            "samples": 5,
+            "pre_calls": 1.0,
+            "dec_calls": 32.0,
+            "prefill_ms": 103.232,
+            "prefill_tps": 1239.925604,
+            "decode_ms_est": 585.085084,
+            "decode_tps": 54.6929,
+            "request_first_ms": 103.632076
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133315_419475",
+            "log": "b1_30000_25000_0_text"
+          }
+        },
+        {
+          "label": "同输入变化",
+          "values": {
+            "prefill_gain_pct": 53.255773403595775,
+            "first_id_saved_ms": 55.24030800000001
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "text128"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35_prefill.py": "在 DeltaBlock 中对块内依赖作分块下三角求解。",
+        "vision/src/package_prefill.py": "检查求解器、量化尺度、DLA 哈希和 55 入 53 出。",
+        "vision/src/bench_delta.py": "旧溢出图的指纹禁止执行。",
+        "cli192/runtime/q35_cli.h": "选择每块单次推理，运行时维护各类缓存并采样。",
+        "cli192/runtime/chain.h": "定位原 18 处 CPU 递归中断。"
+      },
+      "reason": "Prefill 时间缩短约 55 ms。1+1 是显式选择的性能配置，保留 19+1 回退。",
+      "risk": "这些结果包含 CPU 输入处理、缓存和采样，单图只说明每块的计算提交数。自由生成第 29 个 ID 有差异。",
+      "next": "先读 PRE-006 的精度边界，再评估长期持续吞吐。",
+      "commit": "1fb82aa",
+      "related": [
+        "DEC-001",
+        "PRE-006",
+        "PRE-008",
+        "VIS-008"
+      ]
+    },
+    {
+      "id": "PRE-005",
+      "title": "让跨块缓存回归真正失败",
+      "aliases": [
+        "multi_text",
+        "multi_image",
+        "896",
+        "897",
+        "1023",
+        "边界"
+      ],
+      "group": "单图 Prefill",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-005.md",
+      "metrics": [
+        {
+          "label": "14 种文本长度各两次",
+          "values": {
+            "requests": 28,
+            "equal": 28
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "multi_text"
+          ]
+        },
+        {
+          "label": "6 种图文长度各两次",
+          "values": {
+            "requests": 12,
+            "equal": 12
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "multi_image"
+          ]
+        },
+        {
+          "label": "图文 19+1",
+          "values": {
+            "prompt": 1016.0,
+            "decode": 8.0,
+            "pre_calls": 152.0,
+            "prefill_ms": 1248.78
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133035_553589",
+            "log": "b1_30000_25000_0_edge"
+          }
+        },
+        {
+          "label": "图文 1+1",
+          "values": {
+            "prompt": 1016.0,
+            "decode": 8.0,
+            "pre_calls": 8.0,
+            "prefill_ms": 845.9975
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133408_268229",
+            "log": "b1_30000_25000_0_edge"
+          }
+        }
+      ],
+      "files": {
+        "vision/src/bench_delta.py": "分离正式运行和 --compare 诊断，记录输入与 CLI 日志。",
+        "vision/src/check_prefill.py": "按 run 和日志哈希匹配对照组，复核状态边界与原始词表。",
+        "vision/src/report_prefill.py": "分别汇总正式轮、图像处理和各阶段计时。",
+        "vision/src/test_boundary.py": "本轮新增故障注入，检查缺行、换序、错步与错 ID。",
+        "cli192/runtime/cache.h": "检查 KV 尾部、图文逻辑位置、历史帧和复位。"
+      },
+      "reason": "原始 40 对边界请求均相同。新增断言只覆盖这些已确认的固定夹具。",
+      "risk": "不要将这个相等条件扩展到长自由生成或 W4 对 FP32 的结果。",
+      "next": "修改模板、缓存或位置后同步复查 127/128/129、896/897、1023 等分界点。",
+      "commit": "ea9fae7",
+      "related": [
+        "PRE-003",
+        "PRE-006"
+      ]
+    },
+    {
+      "id": "PRE-006",
+      "title": "定位自由生成第 29 个 ID 分叉",
+      "aliases": [
+        "teacher",
+        "183",
+        "185",
+        "29",
+        "分叉",
+        "FP32"
+      ],
+      "group": "单图 Prefill",
+      "stage": "replay",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-006.md",
+      "metrics": [
+        {
+          "label": "两个量化版本",
+          "values": {
+            "cases": 14,
+            "positions": 185,
+            "top1_equal": 183
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "teacher"
+          ]
+        },
+        {
+          "label": "long 对 FP32",
+          "values": {
+            "n": 129,
+            "match": 121,
+            "cosine_min": 0.7853465357089433
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "teacher",
+            "single",
+            "long"
+          ]
+        },
+        {
+          "label": "short 对 FP32",
+          "values": {
+            "n": 39,
+            "match": 33,
+            "cosine_min": 0.9296737011354778
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "teacher",
+            "single",
+            "short"
+          ]
+        },
+        {
+          "label": "vision 对 FP32",
+          "values": {
+            "n": 17,
+            "match": 11,
+            "cosine_min": 0.8829991907639118
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "teacher",
+            "single",
+            "vision"
+          ]
+        },
+        {
+          "label": "自由生成",
+          "values": {
+            "free_ids_equal": false,
+            "first_difference_one_based": 29
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "text128"
+          ]
+        },
+        {
+          "label": "19+1 前两名间隔",
+          "values": {
+            "gap": 0.052735984325408936
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "text128",
+            "scores",
+            0
+          ]
+        },
+        {
+          "label": "1+1 前两名间隔",
+          "values": {
+            "gap": 0.019531846046447754
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "text128",
+            "scores",
+            1
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/teacher_delta.py": "保存每步词表后注入指定下一 token，确保两版共享相同输入历史。",
+        "vision/src/check_prefill.py": "按有效词表复查 top-1 与首处分叉的前两名间隔。"
+      },
+      "reason": "两个版本相互命中 183/185，分别对 FP32 命中 165/185。第 29 个 ID 的 279 与 1141 排序交换。",
+      "risk": "这不能证明普遍准确率或逐词无损。保留 19+1 作为比较和回退。",
+      "next": "冻结第 28 步之前的历史，逐层保存投影和状态，找出第一处明显偏差。",
+      "commit": "ea9fae7",
+      "related": [
+        "DEC-006",
+        "PRE-004"
+      ]
+    },
+    {
+      "id": "PRE-007",
+      "title": "拆开初始化、首 ID、形状切换和 Decode",
+      "aliases": [
+        "main",
+        "vendor",
+        "switch",
+        "ttft",
+        "加载"
+      ],
+      "group": "单图 Prefill",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-007.md",
+      "metrics": [
+        {
+          "label": "vendor",
+          "values": {
+            "samples": 5,
+            "init_ms": 633.605,
+            "prefill_ms": 104.482,
+            "first_id_ms": 104.722154,
+            "request_first_ms": 104.890154,
+            "switch_ms": 0.06,
+            "switch_back_ms": 0.077847,
+            "decode_tps": 54.1186
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133759_875235",
+            "log": "b1_0_0_0_text"
+          }
+        },
+        {
+          "label": "single",
+          "values": {
+            "samples": 5,
+            "init_ms": 634.369,
+            "prefill_ms": 103.232,
+            "first_id_ms": 103.464923,
+            "request_first_ms": 103.632076,
+            "switch_ms": 0.060077,
+            "switch_back_ms": 0.080308,
+            "decode_tps": 54.6929
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133315_419475",
+            "log": "b1_30000_25000_0_text"
+          }
+        },
+        {
+          "label": "textonly",
+          "values": {
+            "samples": 5,
+            "init_ms": 632.38,
+            "prefill_ms": 104.476,
+            "first_id_ms": 104.716384,
+            "request_first_ms": 104.884692,
+            "switch_ms": 0.06523,
+            "switch_back_ms": 0.07823,
+            "decode_tps": 54.4519
+          },
+          "source": "vision/evidence/prefill_recheck/summary.csv",
+          "where": {
+            "run": "20261225_133912_203614",
+            "log": "b1_30000_25000_0_run"
+          }
+        }
+      ],
+      "files": {
+        "vision/src/bench_delta.py": "分离正式运行和 --compare 诊断，记录输入与 CLI 日志。",
+        "vision/src/check_prefill.py": "按 run 和日志哈希匹配对照组，复核状态边界与原始词表。",
+        "vision/src/report_prefill.py": "分别汇总正式轮、图像处理和各阶段计时。"
+      },
+      "reason": "原版入口和扩展入口行为可对照，初始化、阶段选择和生成成本能够分别解释。",
+      "risk": "SDK 内部计时常被阶段耗时包含，不能直接累加中位数，也不能从切换时间推算逐步速度。",
+      "next": "需要量化首步成本时加读引擎内部首步与后续步计时。",
+      "commit": "ea9fae7"
+    },
+    {
+      "id": "PRE-008",
+      "title": "在同一份 1+1 文本包跨过 30 秒",
+      "aliases": [
+        "continuous",
+        "56",
+        "续期",
+        "1+1"
+      ],
+      "group": "单图 Prefill",
+      "stage": "continuous",
+      "decision": "use",
+      "record": "experiments/records/60-prefill.json",
+      "lesson": "experiments/lessons/PRE-008.md",
+      "metrics": [
+        {
+          "label": "total 加权 token/s",
+          "values": {
+            "samples": 56,
+            "prefill": 1234.656788493715,
+            "decode": 54.36471202208439
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "continuous",
+            "total"
+          ]
+        },
+        {
+          "label": "before30 加权 token/s",
+          "values": {
+            "samples": 41,
+            "prefill": 1235.0440937569795,
+            "decode": 54.36400880945942
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "continuous",
+            "before30"
+          ]
+        },
+        {
+          "label": "after30 加权 token/s",
+          "values": {
+            "samples": 15,
+            "prefill": 1233.599392452299,
+            "decode": 54.36663422941796
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "continuous",
+            "after30"
+          ]
+        },
+        {
+          "label": "窗口与末六轮",
+          "values": {
+            "windows": 2,
+            "last6_decode_median": 54.55965
+          },
+          "source": "vision/evidence/prefill_recheck/verification.json",
+          "path": [
+            "continuous"
+          ]
+        }
+      ],
+      "files": {
+        "vision/src/bench_delta.py": "分离正式运行和 --compare 诊断，记录输入与 CLI 日志。",
+        "vision/src/check_prefill.py": "按 run 和日志哈希匹配对照组，复核状态边界与原始词表。",
+        "vision/src/report_prefill.py": "分别汇总正式轮、图像处理和各阶段计时。",
+        "cli192/runtime/power_window.h": "在任务边界检查窗口与续期。"
+      },
+      "reason": "这份约 40 秒的日志中，30 秒前后吞吐接近。",
+      "risk": "仅有约 15 个跨过窗口的正式请求，热稳态仍缺证据。",
+      "next": "在相同起始温度下延长运行，分段报告尾部时延和温度。",
+      "commit": "ea9fae7",
+      "related": [
+        "PWR-002",
+        "PRE-004"
+      ]
+    },
+    {
+      "id": "CVT-816",
+      "title": "在没有 Reshape 的图上完成 128t 和 1t 定形",
+      "aliases": [
+        "8.16.0",
+        "Converter",
+        "keep_dims",
+        "input_axis",
+        "W4A16",
+        "128t",
+        "1t"
+      ],
+      "group": "转换器迁移",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/70-converter816.json",
+      "lesson": "experiments/lessons/CVT-816.md",
+      "metrics": [
+        {
+          "label": "图文原权重分段 PTQ 与 NCC",
+          "values": {
+            "groups": 127,
+            "compiled": 199,
+            "pairs": 72,
+            "language_w4": 124,
+            "vision_w4": 51
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "raw_ptq"
+          ]
+        },
+        {
+          "label": "纯文本原权重分段 PTQ 与 NCC",
+          "values": {
+            "groups": 76,
+            "compiled": 148,
+            "pairs": 72,
+            "language_w4": 124,
+            "vision_w4": 0
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "raw_ptq_off"
+          ]
+        },
+        {
+          "label": "两套校准数据的语言图对比",
+          "values": {
+            "off_keys": 320,
+            "visual_keys_off": 0,
+            "visual_keys_on": 153,
+            "weights_equal": 148,
+            "io_equal": 14
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "on_off_projection_compare"
+          ]
+        },
+        {
+          "label": "独立验证",
+          "values": {
+            "executor_samples": 12,
+            "byte_identical_device_logits": 18,
+            "classification": "dog / person / dog",
+            "delta_block_state_max_abs": 8.437782526016235e-07
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": []
+        },
+        {
+          "label": "8.13 纯文本",
+          "values": {
+            "prefill_tps": 1226.171089,
+            "decode_tps": 54.6147
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "old_text"
+          ]
+        },
+        {
+          "label": "8.16 纯文本",
+          "values": {
+            "prefill_tps": 1225.818809,
+            "decode_tps": 53.7104,
+            "prefill_ms": 104.42,
+            "decode_ms_est": 595.78778,
+            "switch_ms": 0.064923,
+            "request_first_ms": 104.842692,
+            "pre_calls": 1.0,
+            "dec_calls": 32.0
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "text"
+          ]
+        },
+        {
+          "label": "8.13 图文",
+          "values": {
+            "prefill_tps": 1225.185214,
+            "decode_tps": 54.4031
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "old_vision"
+          ]
+        },
+        {
+          "label": "8.16 图文",
+          "values": {
+            "prefill_tps": 1225.302497,
+            "decode_tps": 54.5709,
+            "prefill_ms": 104.464,
+            "decode_ms_est": 586.393114,
+            "switch_ms": 0.060846,
+            "vision_preprocess_ms": 0.354077,
+            "vision_inference_ms": 44.872308,
+            "vision_ms": 46.012308,
+            "request_first_ms": 151.952538
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "vision"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/q35.py": "先完整检查再改维度。记录每组转换器版本，拒绝跨版本续跑。缺失元数据、空文件或早于定形的 DLA 重新编译。",
+        "sdk342/scripts/check_specialize.py": "构造真实 NRP 消息，覆盖两种正常结构、六种异常结构和同值无关常量。",
+        "sdk342/scripts/env.sh": "改用项目统一解释器和独立工作目录。",
+        "sdk342/scripts/ptq.sh": "按模型枚举投影，分开 on/off 的校准数据、日志和构建目录。",
+        "sdk342/scripts/build_merged.sh": "按顺序重建单图 Decode、单图 Prefill 和可选 cal4 视觉图。",
+        "vision/src/build.sh": "每次构建先核对实际加载的转换器。",
+        "vision/src/bench_delta.py": "默认使用 8.16 单图 1+1、swap 和原版 main，核验板测包。显式指定旧增量路径时保留历史对照。",
+        "environment/versions.txt": "记录本分支默认版本。",
+        "environment/sdk342-freeze.txt": "保存 Python 3.10 实际依赖及三个本地 MTK wheel 的路径。",
+        "environment/verified-tools.txt": "登记独立环境、工具和转换器 wheel 的 SHA-256。",
+        "experiments/evidence/converter816.json": "锁定已实测的 CLI、运行库、DLA 清单和对照结果。",
+        "vision/src/run.py": "设备默认走 8.16 单图语言与可选 cal4。逐文件核验哈希，保留 --legacy 回放旧包。",
+        "vision/POWER_DELTA.md": "在 19+1 的历史实验命令中明确指定 --prefill 19，避免混用新默认值。",
+        "vision/src/check_cli.py": "离线检查默认 1+1、历史 19+1 和 19+19 参数，拒绝不兼容的图组合。"
+      },
+      "reason": "采用 8.16.0。两种模式的 32 步真机序列与对照一致，另两组各 9 份全词表 logits 和视觉特征逐字节一致。狗、肖像、狗三次重入得到 dog、person、dog。",
+      "risk": "原权重独立量化后，纯文本 148/148、含视觉 199/199 张分段图编译通过。关闭视觉只加载 320 个语言权重键。两模式使用不同激活校准集，共有的 148 张图中 W4 权重参数均相同，只有 14 张图的外部量化参数相同。每个模式内部的 72 对双长度图分别匹配，不能跨校准集混装。板测使用原 tuned19 和 cal4 参数重建的合图。状态和部分算子使用浮点。短测无法证明升级提速。其他 Dense 尺寸未测。",
+      "next": "如果要发布重新量化的全新权重，先重做 tuned19 和 cal4 拟合、长上下文边界及固定历史 logits，再比较同条件吞吐。",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "PRE-004",
+        "VIS-008"
+      ]
+    }
+  ]
+}

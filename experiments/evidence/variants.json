@@ -1,0 +1,351 @@
+[
+  {
+    "name": "v1",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "60989db347fe15055e33c77b3c0f07f9c1f89ca9975e4cecce40b86d09bb3bd4",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15479827,
+    "sha256": "a9e1dab2de2ce119e772932e7771097b0ef6df84b34c1c84c88ac696c970a0a2"
+  },
+  {
+    "name": "v2",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "11fc482d440045554ecc418a4851c5a00098f4838a09b8be90e4245e745c5131",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15549837,
+    "sha256": "56dfe1260319b677b08c99d9981862c1ab5e20bc274566e1faec4b459529b718"
+  },
+  {
+    "name": "v3",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "f79bc0b5435e3e4442e1134a988573a62ca2fe6cad28c949087a9cd5c0ff0d51",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15544825,
+    "sha256": "0e57ffcdb467679565e2aafce9d1a55f9dd67a6ca8c75a6684b6dfe2cf976e7b"
+  },
+  {
+    "name": "v4",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "c037db8b2551de12547cada06d6bf2723621941362a0014339f933243c9f20ea",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "no plan",
+    "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <16 x 128 x 1>, input2: <16 x 1 x 128>"
+  },
+  {
+    "name": "v7",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "7153c5a384ce78158aa61f31352cc5a7b61d97798fdcb5d8e8e024b8d27cfee5",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15538621,
+    "sha256": "7a2136301a13224aeccdf9b11ca441950424018d51b69eccd20763b52b4e7ee3"
+  },
+  {
+    "name": "v12",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "bc59984fa51eac71349fccd711a3951cb32935c851f2a52cd94541c66dc11a12",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "no plan",
+    "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <16 x 128 x 1>, input2: <16 x 1 x 128>"
+  },
+  {
+    "name": "v15",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "7c1f055547d0554783c08bb90b019eadbccbeb984c477b1cc90c11e753f3850a",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15532196,
+    "sha256": "205d16cc8e138e106899f8545c763d4852cfecae6b4954cfeafb8ea15a7a65cf"
+  },
+  {
+    "name": "v16",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "7e425f0f7a0b5f43a2735f536eedfb3b8d901187edff166449b869aac5845d39",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15543876,
+    "sha256": "94e1f509ad39e894e2f60686b85830048ac9f8802b2d4d57a747438cad13473a"
+  },
+  {
+    "name": "v17",
+    "script": "make.py",
+    "source_sha256": "a26e821dd0a9ea570fd91d2b65d8f3375ca525d7afa81265393eac9c027fc65b",
+    "plan_sha256": "964ee4ca1dc29d8711b9f6cc7c6a06d70c753c6166a879bbd4bf14e9b0159ebc",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15538880,
+    "sha256": "34d9679c49a2c8bc05c7074f098f81e279e422143b5d706c72c96b8881c07063"
+  },
+  {
+    "name": "v20",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "48d25ae9b27696f3a2133812df1594dccb2d19a6540a19121f191effa3c83313",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15480298,
+    "sha256": "32384dfdca1b33bd90098f2d618e3db1d15926c3d446cd74aeda4fe8e0afc89d"
+  },
+  {
+    "name": "v21",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "aa9c6d1545ed49d64938b6e4de3d595d4b23ce5aabf6efd23342d7879172afc7",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15481182,
+    "sha256": "74c161120939fb1dc0c6f3b145a3363b8dc06e559751178a74192963b7816a04"
+  },
+  {
+    "name": "v22",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "5671358595c804f0a47b63106ee16a7f7d0f0d75386b3aa4ba66ab6f793a4a61",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 16004146,
+    "sha256": "d9bbfc10cbbc7cc612bd81991e4a7a6ed0133603624a776b083a1a6d7666a89f"
+  },
+  {
+    "name": "v23",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "7d27fee66f726d43a9d2b6826aff94efd48afa964647fb25f0fc3c56f9bf62aa",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15517566,
+    "sha256": "43882d9651f194f35da3efa9770a8a07ec3723752ba4bd8c7698fcf72be5cf5c"
+  },
+  {
+    "name": "v24",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "d9c339ed1ca5d17ec4cac0055ca1c8fabb27fb33e8dc46a36c6340d63e4b2fd1",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 16004146,
+    "sha256": "d9fd6c3bb17a342bf60b49820b945f1375a69f607da8ccbf45f25b76b0326164"
+  },
+  {
+    "name": "v25",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "ee60e97f30e642d4a70efdcae61c214c35b70353b78799df4a731e750ebc2097",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "SIGSEGV",
+    "diagnostic": "NCC 进程收到信号 11"
+  },
+  {
+    "name": "v26",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "ded2368d7ac35668b2501e8ba32e38731e19d9a2c879415d34604ec43bab6505",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "no plan",
+    "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <128 x 16 x 1>, input2: <1 x 16 x 128>"
+  },
+  {
+    "name": "v27",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "89a3353445b44919a58b5ed4b230f39699198ab47b14b057d95181ed306c5ab4",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15486168,
+    "sha256": "8e04e3c97815f58d032dfa111944f6c2563f26d1e7f2c3fa261fad327fcf79af"
+  },
+  {
+    "name": "v28",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "9f7d8b7af76925f3c5c0dd8e8e00e8a2f94b8ac271a50e3ed5f3762b8891469a",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15479994,
+    "sha256": "719a06af3fd7250ef35ce6722d0ba30fd9b4972dc2421ad4ca873f89dfc7c704"
+  },
+  {
+    "name": "v29",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "4b588f49971f564e1a64edd2721bc7f7a82c32e92526ed1dd3c790224571b13b",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "no plan",
+    "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <16 x 16 x 1>, input2: <16 x 1 x 128>"
+  },
+  {
+    "name": "v30",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "f8bae3413b14c73d3258866d0be05d32edefb73201248be03a948080e6ce0fd6",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15481668,
+    "sha256": "f25d4595e6b124ee80ac9cf91eed1d13d7a493b80fc1e1bd541a4904aabc4158"
+  },
+  {
+    "name": "v31",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "e0f6cca2401747a215af3dc4dec7f72bb8851aed24819f9aeb1c36f228ffed62",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15478942,
+    "sha256": "858e43e1cb11ff3d112ca50daf8396eb047fa07b9f7f443bccce6fd1696ca2ec"
+  },
+  {
+    "name": "v32",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "85783227a119e0d818bc642e7cb398bf3f975537b11a7120b96d475f29fbbf92",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "no plan",
+    "diagnostic": "Dimensions of input1 and input2 are not compatible, input1: <128 x 16 x 1>, input2: <1 x 16 x 128>"
+  },
+  {
+    "name": "v33",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "9ce43cb7b817db2615612ba9019fa1bebb2bb5eef5f3509b1136fc3f4c6f2d2d",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15480552,
+    "sha256": "745c50e6f762efc61a351c03832edc7fb76a9591d7d190117f65a2e2c6fa4fab"
+  },
+  {
+    "name": "v34",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "4928ea61b41cf04c3bc18ca6d60ad198e3a3ea249c7af43d4cfa6cebd5a3f266",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "SIGSEGV",
+    "diagnostic": "NCC 进程收到信号 11"
+  },
+  {
+    "name": "v35",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "5671358595c804f0a47b63106ee16a7f7d0f0d75386b3aa4ba66ab6f793a4a61",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 16004146,
+    "sha256": "da45035195dd77923cad77ba840753e5cb5d2b317e12a347521279500b67232e"
+  },
+  {
+    "name": "v36",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "b4f2882286f380346e3e66f11b1db643428b5b56d5245e108c352cd755d54688",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 16005756,
+    "sha256": "f7527dc4454e1dd07f5f37d19cc00c6b4f790cd84d19849bd032433f560a58bb"
+  },
+  {
+    "name": "v37",
+    "script": "outer.py",
+    "source_sha256": "b9423a23f51051e37137afe08673ac356b4929cd061c77169942f4cf8a94865f",
+    "plan_sha256": "7e425f0f7a0b5f43a2735f536eedfb3b8d901187edff166449b869aac5845d39",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15543876,
+    "sha256": "7d57b487cded7b2a92891abdf540f4d83a39de895b7c6790bcaf4c8f9c13c9f9"
+  },
+  {
+    "name": "v40",
+    "script": "standard.py",
+    "source_sha256": "f5836780f496167d35835533c7788600d54cbe2f01d38d0fdf50a1687411d09b",
+    "plan_sha256": "e2a5bcb66b6391706c04650a1bca6ea9fc03aee22f6c01ef6ff6ba8eedde049d",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15487614,
+    "sha256": "2d0c77af695598a361299542aa7091209b01de129db75e8f403b4252282aa014"
+  },
+  {
+    "name": "v41",
+    "script": "standard.py",
+    "source_sha256": "f5836780f496167d35835533c7788600d54cbe2f01d38d0fdf50a1687411d09b",
+    "plan_sha256": "b9b5c976fc95ad5458d47fdc4b676688624f3a95373a62e8745d8ae8c748ab93",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15487582,
+    "sha256": "870f0b783141b4fc812cc14921338e6704407e61129c5e99f7764c16d0110761"
+  },
+  {
+    "name": "v42",
+    "script": "standard.py",
+    "source_sha256": "f5836780f496167d35835533c7788600d54cbe2f01d38d0fdf50a1687411d09b",
+    "plan_sha256": "2647f34aa9c9e0bdbceeaf4ebbd40533209c3c51af6d6939266e242b33d19ee6",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15474498,
+    "sha256": "efc780f392f8dc23200aa8fa23a6c2ed42357aba92723971cb5d1a766c6bf700"
+  },
+  {
+    "name": "v43",
+    "script": "standard.py",
+    "source_sha256": "f5836780f496167d35835533c7788600d54cbe2f01d38d0fdf50a1687411d09b",
+    "plan_sha256": "908835b32aeb619469a03572a6ffc1af9bc107d900af752441c7334161061ebc",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15480924,
+    "sha256": "b36258e9ab282e7ccac61128f164905681a75fbf0cbda5beac11b4374d96a1fe"
+  },
+  {
+    "name": "v44",
+    "script": "standard.py",
+    "source_sha256": "f5836780f496167d35835533c7788600d54cbe2f01d38d0fdf50a1687411d09b",
+    "plan_sha256": "d212bac52da26328dbb6d3cc38c7cd495844c034b4eed0a2fe1bd5d5f3c359ff",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15486698,
+    "sha256": "857a30387fd2458c617b92b3451665cc0acd6496ceb841ec29f205bc9da2b1b9"
+  },
+  {
+    "name": "v45",
+    "script": "standard.py",
+    "source_sha256": "f5836780f496167d35835533c7788600d54cbe2f01d38d0fdf50a1687411d09b",
+    "plan_sha256": "3a1d312a6c35ef829faaa59ac8aed9ff8e51469d7803c12c86b3d0cbcc9b137c",
+    "compiler": "NP8 / NCC 8.2.31",
+    "result": "MDLA_5_0",
+    "steps": 1,
+    "bytes": 15481410,
+    "sha256": "06644a813a3cdd7169c49cb5f072ce24f72c5cd4fd5d62b0f974f183dc9495e7"
+  }
+]

@@ -1,0 +1,708 @@
+[
+  {
+    "id": "PRE-001",
+    "title": "识别高次幂解法的状态溢出",
+    "group": "单图 Prefill",
+    "stage": "host",
+    "decision": "reject",
+    "aliases": [
+      "unsafe",
+      "高次幂",
+      "overflow",
+      "REJECTED"
+    ],
+    "commit": "1fb82aa",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_prefill.py": "在 DeltaBlock 中对块内依赖作分块下三角求解。",
+      "vision/src/package_prefill.py": "检查求解器、量化尺度、DLA 哈希和 55 入 53 出。",
+      "vision/src/bench_delta.py": "旧溢出图的指纹禁止执行。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/faults.json",
+        "label": "旧图主机探针",
+        "fields": [
+          "port",
+          "low",
+          "high",
+          "reason"
+        ],
+        "path": [
+          "unsafe"
+        ]
+      }
+    ],
+    "why": "128t 内的 128 次状态更新存在前后依赖。用高次幂展开尝试并行时，强相关 K 会放大中间量。",
+    "change": "只读已隔离的 unsafe_state.log。检查每个 FP16 端口在转换前的范围和有限性。把失败图的哈希加入拒绝列表，换用分块解法。",
+    "verify": "检查第 13 个输出，比较其绝对峰值与 FP16 最大有限值 65504。旧工件只留作诊断。",
+    "reason": "检测到输出达 5.54×10¹¹。禁止部署这份图。",
+    "risk": "FP32 仍然有限也可能远超半精度可表示范围。单看 isfinite 会漏报。",
+    "question": "编译计划只有一个步骤就能进入性能测试吗？",
+    "answer": "还需要检查端口可表示范围、逐步参考、缓存状态和真实输入。",
+    "next": "用重复 K 与强写入构造高相关序列，验证替代算法。",
+    "related": [
+      "PRE-002"
+    ]
+  },
+  {
+    "id": "PRE-002",
+    "title": "将串行递归改成分块下三角求解",
+    "group": "单图 Prefill",
+    "stage": "host",
+    "decision": "use",
+    "aliases": [
+      "block_triangular",
+      "DeltaBlock",
+      "128t"
+    ],
+    "commit": "1fb82aa",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_prefill.py": "DeltaBlock 用前缀衰减与下三角掩码计算块内依赖。verify 对比逐步 DeltaStep。",
+      "sdk342/mtk_llm_sdk/q35_recurrent.py": "参考路径以 BMM 外积逐个处理有效 token。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 1",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          0
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 2",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          1
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 3",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          2
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 4",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          3
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 5",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          4
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 6",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          5
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/block_reference.json",
+        "label": "对照 7",
+        "fields": [
+          "valid",
+          "repeated_key",
+          "y_error",
+          "state_error"
+        ],
+        "path": [
+          6
+        ]
+      }
+    ],
+    "why": "第 i 行只依赖自身之前的写入，可按下三角依赖逐级合并。",
+    "change": "从相邻小块开始，按 2、4、8、16、32、64、128 行合并。补位行关闭写入和衰减，最后只取有效行。",
+    "verify": "同一非零初始状态分别执行分块和逐 token 参考。核对输出、末状态、补齐行全零及门控不变，最后一组特意重复 K。",
+    "reason": "七组对照均通过，最大状态绝对误差约 6.63×10⁻⁷，可继续编译。",
+    "risk": "主机对照没有包含板端 FP16 布局和量化后的长序列积累。",
+    "question": "为什么填充时只令 β=0 仍不够？",
+    "answer": "若 α 仍小于 1，旧状态会被空行衰减。必须使填充步等价于保持原状态。",
+    "next": "先看 53 号端口的物理布局，再核对每块首尾状态。",
+    "related": [
+      "PRE-001",
+      "PRE-003"
+    ]
+  },
+  {
+    "id": "PRE-003",
+    "title": "核对 uSDK 实际字节和有效行掩码",
+    "group": "单图 Prefill",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "port53",
+      "valid",
+      "1024B",
+      "mask"
+    ],
+    "commit": "1fb82aa",
+    "files": {
+      "vision/src/package_prefill.py": "把逻辑 256 字节调整到本设备实测 1024 字节。",
+      "cli192/runtime/prefill.h": "以 valid[4*i] 写每行第一个通道，另一个端口选择末有效行。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/faults.json",
+        "label": "失败时的输入布局",
+        "fields": [
+          "port",
+          "actual_bytes",
+          "expected_bytes"
+        ],
+        "path": [
+          "port"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "修复后的 128t 图",
+        "fields": [
+          "input_ports",
+          "output_ports",
+          "mdla_steps"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "修复后的 1016+8",
+        "fields": [
+          "samples",
+          "prompt",
+          "decode",
+          "pre_calls"
+        ],
+        "where": {
+          "run": "20261225_133408_268229",
+          "log": "b1_30000_25000_0_edge"
+        }
+      }
+    ],
+    "why": "逻辑形状 1×128×1 的半精度掩码按元素计算是 256 字节，设备实际要求更多。",
+    "change": "仅对本机 53 号输入按四通道对齐。第 54 号 one-hot 仍用 256 字节。打包清单和运行时写入方式一起改。",
+    "verify": "先读端口错误，再核对新清单的 55 入、53 出和设备 1016+8 用例。最后检查每个有效行的偏移。",
+    "reason": "调整分配与步幅后，单图能完成跨块请求。",
+    "risk": "该偏移只适用于已验收的这份图和目标布局。切勿照搬到其他端口或型号。",
+    "question": "扩大缓冲但连续写 128 个数够吗？",
+    "answer": "不够。运行库按每行四个通道读取，必须同时匹配写入步幅。",
+    "next": "重新编译或改掩码布局后，重查端口字节和边界用例。"
+  },
+  {
+    "id": "PRE-004",
+    "title": "从 19+1 到 1+1，按阶段读懂速度",
+    "group": "单图 Prefill",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "1+1",
+      "prefill",
+      "128t",
+      "19+1",
+      "main_power"
+    ],
+    "commit": "1fb82aa",
+    "files": {
+      "sdk342/mtk_llm_sdk/q35_prefill.py": "在 DeltaBlock 中对块内依赖作分块下三角求解。",
+      "vision/src/package_prefill.py": "检查求解器、量化尺度、DLA 哈希和 55 入 53 出。",
+      "vision/src/bench_delta.py": "旧溢出图的指纹禁止执行。",
+      "cli192/runtime/q35_cli.h": "选择每块单次推理，运行时维护各类缓存并采样。",
+      "cli192/runtime/chain.h": "定位原 18 处 CPU 递归中断。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "128t 编译",
+        "fields": [
+          "solver",
+          "w4",
+          "seconds",
+          "bytes"
+        ],
+        "path": [
+          "compile"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "纯文本 19+1",
+        "fields": [
+          "samples",
+          "pre_calls",
+          "dec_calls",
+          "prefill_ms",
+          "prefill_tps",
+          "decode_ms_est",
+          "decode_tps",
+          "request_first_ms"
+        ],
+        "where": {
+          "run": "20261225_133035_553589",
+          "log": "b1_30000_25000_0_text"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "纯文本 1+1",
+        "fields": [
+          "samples",
+          "pre_calls",
+          "dec_calls",
+          "prefill_ms",
+          "prefill_tps",
+          "decode_ms_est",
+          "decode_tps",
+          "request_first_ms"
+        ],
+        "where": {
+          "run": "20261225_133315_419475",
+          "log": "b1_30000_25000_0_text"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "同输入变化",
+        "fields": [
+          "prefill_gain_pct",
+          "first_id_saved_ms"
+        ],
+        "path": [
+          "text128"
+        ]
+      }
+    ],
+    "why": "原 19 次是第一张投影图加 18 次 CPU 递归后的后续图。块宽 128 不代表要提交 128 次。",
+    "change": "把每层块内更新换成已校验的分块实现，串接 18 个递归层与 6 个 Full Attention、投影和词表头。复用原 W4 校准与 tile 单图 Decode。",
+    "verify": "同一运行库使用 128 文本 token、额外 32 步、预热 1 次再测 5 次。按独立列中位数，Decode 耗时由 CLI 速率反推。",
+    "reason": "Prefill 时间缩短约 55 ms。1+1 是显式选择的性能配置，保留 19+1 回退。",
+    "risk": "这些结果包含 CPU 输入处理、缓存和采样，单图只说明每块的计算提交数。自由生成第 29 个 ID 有差异。",
+    "question": "128+32 的文本请求一共提交几次计算？",
+    "answer": "1 次 Prefill 产生首 ID，再 32 次 Decode，共 33 次。图文还要多 1 次视觉编码。",
+    "next": "先读 PRE-006 的精度边界，再评估长期持续吞吐。",
+    "related": [
+      "DEC-001",
+      "PRE-006",
+      "PRE-008",
+      "VIS-008"
+    ]
+  },
+  {
+    "id": "PRE-005",
+    "title": "让跨块缓存回归真正失败",
+    "group": "单图 Prefill",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "multi_text",
+      "multi_image",
+      "896",
+      "897",
+      "1023",
+      "边界"
+    ],
+    "commit": "ea9fae7",
+    "files": {
+      "vision/src/bench_delta.py": "分离正式运行和 --compare 诊断，记录输入与 CLI 日志。",
+      "vision/src/check_prefill.py": "按 run 和日志哈希匹配对照组，复核状态边界与原始词表。",
+      "vision/src/report_prefill.py": "分别汇总正式轮、图像处理和各阶段计时。",
+      "vision/src/test_boundary.py": "本轮新增故障注入，检查缺行、换序、错步与错 ID。",
+      "cli192/runtime/cache.h": "检查 KV 尾部、图文逻辑位置、历史帧和复位。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "14 种文本长度各两次",
+        "fields": [
+          "requests",
+          "equal"
+        ],
+        "path": [
+          "multi_text"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "6 种图文长度各两次",
+        "fields": [
+          "requests",
+          "equal"
+        ],
+        "path": [
+          "multi_image"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "图文 19+1",
+        "fields": [
+          "prompt",
+          "decode",
+          "pre_calls",
+          "prefill_ms"
+        ],
+        "where": {
+          "run": "20261225_133035_553589",
+          "log": "b1_30000_25000_0_edge"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "图文 1+1",
+        "fields": [
+          "prompt",
+          "decode",
+          "pre_calls",
+          "prefill_ms"
+        ],
+        "where": {
+          "run": "20261225_133408_268229",
+          "log": "b1_30000_25000_0_edge"
+        }
+      }
+    ],
+    "why": "块边界、KV 迁移和图像跨块处的错误可能只影响一个请求。仅统计数量不会让回归脚本失败。",
+    "change": "锁定已确认的长度顺序和两遍重复次数，比较相同输入的首 ID 和 1 步 Decode。若不同则报告模式、请求序号和长度。",
+    "verify": "复算 19+1 与 1+1 配对日志。用临时夹具故意修改输出或长度，要求检查抛出错误。1016+8 另看物理缓存达到 1024。",
+    "reason": "原始 40 对边界请求均相同。新增断言只覆盖这些已确认的固定夹具。",
+    "risk": "不要将这个相等条件扩展到长自由生成或 W4 对 FP32 的结果。",
+    "question": "日志里有 80 条边界行，为什么是 40 对？",
+    "answer": "每个版本各运行 40 次，按相同输入顺序一一配对后是 40 次比较。",
+    "next": "修改模板、缓存或位置后同步复查 127/128/129、896/897、1023 等分界点。",
+    "related": [
+      "PRE-003",
+      "PRE-006"
+    ]
+  },
+  {
+    "id": "PRE-006",
+    "title": "定位自由生成第 29 个 ID 分叉",
+    "group": "单图 Prefill",
+    "stage": "replay",
+    "decision": "use",
+    "aliases": [
+      "teacher",
+      "183",
+      "185",
+      "29",
+      "分叉",
+      "FP32"
+    ],
+    "commit": "ea9fae7",
+    "files": {
+      "vision/src/teacher_delta.py": "保存每步词表后注入指定下一 token，确保两版共享相同输入历史。",
+      "vision/src/check_prefill.py": "按有效词表复查 top-1 与首处分叉的前两名间隔。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "两个量化版本",
+        "fields": [
+          "cases",
+          "positions",
+          "top1_equal"
+        ],
+        "path": [
+          "teacher"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "long 对 FP32",
+        "fields": [
+          "n",
+          "match",
+          "cosine_min"
+        ],
+        "path": [
+          "teacher",
+          "single",
+          "long"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "short 对 FP32",
+        "fields": [
+          "n",
+          "match",
+          "cosine_min"
+        ],
+        "path": [
+          "teacher",
+          "single",
+          "short"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "vision 对 FP32",
+        "fields": [
+          "n",
+          "match",
+          "cosine_min"
+        ],
+        "path": [
+          "teacher",
+          "single",
+          "vision"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "自由生成",
+        "fields": [
+          "free_ids_equal",
+          "first_difference_one_based"
+        ],
+        "path": [
+          "text128"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "19+1 前两名间隔",
+        "fields": [
+          "gap"
+        ],
+        "path": [
+          "text128",
+          "scores",
+          0
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "1+1 前两名间隔",
+        "fields": [
+          "gap"
+        ],
+        "path": [
+          "text128",
+          "scores",
+          1
+        ]
+      }
+    ],
+    "why": "速度提升后要区分相同历史下的数值变动和输入开始不同后的连锁变化。",
+    "change": "从两个版本各读 185 份 INT16 词表，只在 248070 个有效词上取最大值。另取 33 个自由生成 ID 定位第一次翻转。",
+    "verify": "统计共同 top-1，再分别对 FP32。长、短、图文命中相加得到 165。自由生成用从 1 开始的序号。",
+    "reason": "两个版本相互命中 183/185，分别对 FP32 命中 165/185。第 29 个 ID 的 279 与 1141 排序交换。",
+    "risk": "这不能证明普遍准确率或逐词无损。保留 19+1 作为比较和回退。",
+    "question": "为什么 183/185 和 165/185 不矛盾？",
+    "answer": "前者是在比较两个量化版本，后者的参照是独立 FP32。",
+    "next": "冻结第 28 步之前的历史，逐层保存投影和状态，找出第一处明显偏差。",
+    "related": [
+      "DEC-006",
+      "PRE-004"
+    ]
+  },
+  {
+    "id": "PRE-007",
+    "title": "拆开初始化、首 ID、形状切换和 Decode",
+    "group": "单图 Prefill",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "main",
+      "vendor",
+      "switch",
+      "ttft",
+      "加载"
+    ],
+    "commit": "ea9fae7",
+    "files": {
+      "vision/src/bench_delta.py": "分离正式运行和 --compare 诊断，记录输入与 CLI 日志。",
+      "vision/src/check_prefill.py": "按 run 和日志哈希匹配对照组，复核状态边界与原始词表。",
+      "vision/src/report_prefill.py": "分别汇总正式轮、图像处理和各阶段计时。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "vendor",
+        "fields": [
+          "samples",
+          "init_ms",
+          "prefill_ms",
+          "first_id_ms",
+          "request_first_ms",
+          "switch_ms",
+          "switch_back_ms",
+          "decode_tps"
+        ],
+        "where": {
+          "run": "20261225_133759_875235",
+          "log": "b1_0_0_0_text"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "single",
+        "fields": [
+          "samples",
+          "init_ms",
+          "prefill_ms",
+          "first_id_ms",
+          "request_first_ms",
+          "switch_ms",
+          "switch_back_ms",
+          "decode_tps"
+        ],
+        "where": {
+          "run": "20261225_133315_419475",
+          "log": "b1_30000_25000_0_text"
+        }
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/summary.csv",
+        "label": "textonly",
+        "fields": [
+          "samples",
+          "init_ms",
+          "prefill_ms",
+          "first_id_ms",
+          "request_first_ms",
+          "switch_ms",
+          "switch_back_ms",
+          "decode_tps"
+        ],
+        "where": {
+          "run": "20261225_133912_203614",
+          "log": "b1_30000_25000_0_run"
+        }
+      }
+    ],
+    "why": "形状共存后，切换可以很短，但首个 Decode 仍可能付出状态迁移代价。",
+    "change": "把原版 main、main_power 和独立纯文本包分别登记。计时从各自阶段起点算，初始化与请求首 ID 分列。",
+    "verify": "固定 128+32，先确认相同输入与输出，再比初始化、切换和逐步生成。检查 textonly 里没有视觉 DLA。",
+    "reason": "原版入口和扩展入口行为可对照，初始化、阶段选择和生成成本能够分别解释。",
+    "risk": "SDK 内部计时常被阶段耗时包含，不能直接累加中位数，也不能从切换时间推算逐步速度。",
+    "question": "把模型常驻节省的加载时间除以 32 能当作 Decode 优化吗？",
+    "answer": "不能。加载和切换只发生在阶段边界，应独立报告。",
+    "next": "需要量化首步成本时加读引擎内部首步与后续步计时。"
+  },
+  {
+    "id": "PRE-008",
+    "title": "在同一份 1+1 文本包跨过 30 秒",
+    "group": "单图 Prefill",
+    "stage": "continuous",
+    "decision": "use",
+    "aliases": [
+      "continuous",
+      "56",
+      "续期",
+      "1+1"
+    ],
+    "commit": "ea9fae7",
+    "files": {
+      "vision/src/bench_delta.py": "分离正式运行和 --compare 诊断，记录输入与 CLI 日志。",
+      "vision/src/check_prefill.py": "按 run 和日志哈希匹配对照组，复核状态边界与原始词表。",
+      "vision/src/report_prefill.py": "分别汇总正式轮、图像处理和各阶段计时。",
+      "cli192/runtime/power_window.h": "在任务边界检查窗口与续期。"
+    },
+    "data": [
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "total 加权 token/s",
+        "fields": [
+          "samples",
+          "prefill",
+          "decode"
+        ],
+        "path": [
+          "continuous",
+          "total"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "before30 加权 token/s",
+        "fields": [
+          "samples",
+          "prefill",
+          "decode"
+        ],
+        "path": [
+          "continuous",
+          "before30"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "after30 加权 token/s",
+        "fields": [
+          "samples",
+          "prefill",
+          "decode"
+        ],
+        "path": [
+          "continuous",
+          "after30"
+        ]
+      },
+      {
+        "file": "vision/evidence/prefill_recheck/verification.json",
+        "label": "窗口与末六轮",
+        "fields": [
+          "windows",
+          "last6_decode_median"
+        ],
+        "path": [
+          "continuous"
+        ]
+      }
+    ],
+    "why": "短测不能覆盖续期前后的变化，也不能用早期 19+1 包的成绩代替 1+1。",
+    "change": "独立纯文本包跑 1 次预热和 56 次正式请求，窗口 30 秒、25 秒检查续期。按请求开始时间分组。",
+    "verify": "先核每轮 128+32 及相同生成 ID，再将总 token 除以对应阶段累计秒数。记录锁窗口数和最后六轮。",
+    "reason": "这份约 40 秒的日志中，30 秒前后吞吐接近。",
+    "risk": "仅有约 15 个跨过窗口的正式请求，热稳态仍缺证据。",
+    "question": "为何读加权速度而不平均速率？",
+    "answer": "慢请求消耗的时间更多，总 token 除以总时间会真实反映它的影响。",
+    "next": "在相同起始温度下延长运行，分段报告尾部时延和温度。",
+    "related": [
+      "PWR-002",
+      "PRE-004"
+    ]
+  }
+]
