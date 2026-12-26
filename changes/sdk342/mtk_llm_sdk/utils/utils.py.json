@@ -1,0 +1,22 @@
+{
+  "path": "sdk342/mtk_llm_sdk/utils/utils.py",
+  "before": "68f02b270dc48a07a54b0f0b4402f745c2dd8729030617f85cb7f380fb6ace8e",
+  "after": "4a3c82965c90adc8ea994fe1a4a3ff635c94a1bc46b6e943f66567f7e4973ebf",
+  "edits": [
+    {
+      "line": 1321,
+      "remove": 0,
+      "insert": "        elif model_type == 'lfm2.5':\n            import_path = 'mtk_llm_sdk.models.llm.configuration_lfm25'\n            class_name = 'Lfm25Config'\n"
+    },
+    {
+      "line": 1817,
+      "remove": 0,
+      "insert": "    elif config.model_type == 'lfm2.5':\n        import_path = 'mtk_llm_sdk.models.llm.modeling_lfm25'\n        chunk_class_name = 'Lfm25ModelChunk'\n"
+    },
+    {
+      "line": 2003,
+      "remove": 0,
+      "insert": "        elif llm_config.model_type == 'lfm2.5':\n            import_path = 'mtk_llm_sdk.models.llm.modeling_lfm25'\n            tail_class_name = 'Lfm25Tail'\n"
+    }
+  ]
+}

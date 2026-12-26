@@ -1,0 +1,12 @@
+{
+  "path": "sdk342/mtk_llm_sdk/utils/const.py",
+  "before": "afd8e9c767d0c5ec07db0bd1da380db1447095cb83c9d90750b0af92d25dfda9",
+  "after": "7d0aeaa222c70ca29be029fbb08b296f16c878af1df251f11510803084a12726",
+  "edits": [
+    {
+      "line": 65,
+      "remove": 0,
+      "insert": "    'lfm2.5',\n"
+    }
+  ]
+}
