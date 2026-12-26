@@ -1,0 +1,292 @@
+[
+  {
+    "id": "LFM-023",
+    "title": "用统一验收发现少记、混算与错包",
+    "stage": "replay",
+    "aliases": [
+      "PTQ",
+      "2048c",
+      "L0",
+      "L1",
+      "L2",
+      "L3",
+      "check-model",
+      "验收",
+      "2426",
+      "2626"
+    ],
+    "why": "一套旧检查能通过五个常用设备包，却没有复算正在比较的五组 2048c 实验。把逐步生成的分母从 2,426 改成 2,626，旧教材的一致性检查仍能通过。",
+    "change": "把五个设备包登记到管理根。`environment/check-model.ps1` 接收版本名，`ptq_registry.py` 核对证据和清单，`release816.py` 检查设备包，`accept.py` 按级别组织验收。模型端从原始日志分别统计读入时产生的第一个预测和后续逐步预测。再把问答、长文、原文续写和十轮计时与已有记录核对。",
+    "files": {
+      "cli192/tools/verify_ptq.py": "校验构建、128t 和 1t 两张图、权重、缓存参数及板卡日志。复算通过后用同一份结果输出 Markdown、CSV 和 JSON。",
+      "cli192/tools/bench_context.py": "拒绝缺失或重复的初始化记录、未知测试名、非法时长和不完整的请求。",
+      "cli192/tools/ptq_teacher.py": "交叉核对读入和真实生成的输出，检查性能窗口和固定历史的实际步数。",
+      "cli192/tools/test_ptq.py": "用内存副本改错分母、清单指纹、分数和来源。带 --integration 时另测历史原始日志。"
+    },
+    "verify": "在管理根的 PowerShell 7 中执行 `./environment/check-model.ps1 -Model lfm2.5 -Level all`。先看 [SCOPE] 列出的十个版本，再读本次归档的 ptq2048.md 和 logs/ptq2048.log。只复查 2048c 时用 `-Level L3 -Variant ptq2048`。",
+    "reason": "五组和单组都已通过。原来漏检的错误分母与空指纹现在会被拒绝。五组合验和十个设备包全验生成的 2048c 三份报表逐字节相同。",
+    "risk": "本课使用 Titan 1 的历史记录。880 个唯一判读覆盖六组共 1,200 个回答，沿用原有 Codex 判读。能处理满窗输入与能答对长文题需要分别看。",
+    "question": "每题的第一个预测来自哪里，为什么逐步比较只统计 2,426 个位置？",
+    "answer": "读入提示时已产生第一个预测。200 题一共有 2,626 个预测位置，扣除每题第一个，剩下 2,426 个位置才会调用生成图。",
+    "next": "替换设备包时，先确认图、运行库和原始日志都来自同一构建，再登记新编号并完整复算。",
+    "related": [
+      "LFM-013",
+      "LFM-017",
+      "LFM-019",
+      "LFM-026"
+    ],
+    "group": "2048c 开发环境",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "ae162ec",
+    "data": [
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "统一检查范围",
+        "path": [
+          "acceptance"
+        ],
+        "fields": [
+          "设备包",
+          "校准方案",
+          "通过清单",
+          "归档文件",
+          "清理回执",
+          "判读数"
+        ]
+      },
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "统计口径与回归测试",
+        "path": [
+          "acceptance"
+        ],
+        "fields": [
+          "首预测",
+          "真实解码",
+          "环境测试",
+          "模型测试",
+          "计时测试"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "LFM-024",
+    "title": "板测后恢复统计，量化中断后复用校准",
+    "stage": "host",
+    "aliases": [
+      "PTQ",
+      "2048c",
+      "断点恢复",
+      "recover_board",
+      "resume-calibration",
+      "采集",
+      "calibrated",
+      "回收"
+    ],
+    "why": "一次板测已跑完并清理了设备，电脑在统计时内存分配失败。再次上板需要重新占用设备。量化任务也存在类似问题，采集已经完成，中断后仍从头采集会浪费时间。",
+    "change": "管理根的 `environment/experiment.py` 在每个关键阶段结束后立即保存清单。板测先确认采集和清理完成，再释放板卡锁。恢复时保留原失败状态，另建编号。校准恢复则锁住原工作区，把已验过的文件复制到新目录，比较输入、模型、配置、脚本和批次后从第一层开始量化。",
+    "files": {
+      "cli192/tools/bench_stream.py": "记录设备命令退出码，清理成功后释放板卡，保存采集和清理阶段。",
+      "cli192/tools/recover_board.py": "从完整日志恢复设备计时、固定历史逐步预测或原文统计，拒绝换包、缺题、缺清理回执和异常退出。",
+      "cli192/evidence/recovery2048.json": "锁定唯一经过逐位置复核、但没有新版逐条退出码的旧失败记录。",
+      "cli192/tools/recalibrate.py": "计算校准文件指纹，核对可用空间和目录归属，使用独立副本。完整 PTQ 与小样练习分开。",
+      "cli192/tools/ptq_natural.py": "保存原文预测的诊断入口来源和完成阶段，便于事后复查。"
+    },
+    "verify": "在 WSL 管理根设置 `T=$PWD/branches/lfm2.5/cli192/tools`，执行 `python3 \"$T/recover_board.py\" 20261226_000742_994767 --check`。去掉 `--check` 会新建恢复记录。校准练习先执行 `python3 \"$T/recalibrate.py\" --smoke --keep`，再用新的源编号运行 `python3 \"$T/recalibrate.py\" --smoke --resume-calibration \"$RUN\"`。",
+    "reason": "恢复出的摘要和 2,626 行位置记录与历史重跑逐字节相同。另在本次普通 32 条实验完成校准后主动中断量化，恢复后没有重复采集。量化目录的 15 张图、1 份词嵌入和 16 份配置均与原完整实验逐字节相同。",
+    "risk": "恢复任务总耗时包含检查和复制。历史重跑占板时间只适用于这一例。校准副本回收后，不能再用旧编号恢复。原量化和恢复日志均有 PyTorch 超出 Converter 支持范围及标量除法警告。本次只确认相同输入下的产物一致，未上板，也未重跑 256 条。",
+    "question": "可以从失败的第八层继续量化吗？",
+    "answer": "目前能复用校准批次，量化从第一层重新执行。未完成校准、文件损坏或参数不匹配时需要重新采集。",
+    "next": "遇到实际故障先检查原清单的阶段和清理回执。恢复通过，且已确认后续不再需要原校准副本时，再按编号清理。",
+    "related": [
+      "LFM-018",
+      "LFM-019",
+      "LFM-025"
+    ],
+    "group": "2048c 开发环境",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "ae162ec",
+    "data": [
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "板测后恢复",
+        "path": [
+          "board_recovery"
+        ],
+        "fields": [
+          "恢复位置",
+          "真实解码",
+          "解码相同",
+          "历史重跑占板秒数",
+          "新增板测"
+        ]
+      },
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "主动停止后完整恢复",
+        "path": [
+          "ptq_recovery"
+        ],
+        "fields": [
+          "校准条数",
+          "批次",
+          "文件",
+          "文本片段",
+          "重复采集次数",
+          "恢复耗时秒"
+        ]
+      },
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "与历史普通 32 条量化结果逐字节比较",
+        "path": [
+          "ptq_recovery"
+        ],
+        "fields": [
+          "一致的量化图",
+          "一致的词嵌入",
+          "一致的配置"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "LFM-025",
+    "title": "让主机重任务排队，开工前检查时间和空间",
+    "stage": "host",
+    "aliases": [
+      "PTQ",
+      "2048c",
+      "WSL",
+      "预算",
+      "内存",
+      "重任务",
+      "host_resources",
+      "cancelled",
+      "SIGTERM",
+      "Hessian"
+    ],
+    "why": "几次内存分配错误发生在归档读取或加载高精度参考程序时。其中有些与多任务重叠，已有数据不足以确定唯一原因。排队可以减少并行占用，预算检查可以提早识别时间不足的实验。",
+    "change": "在管理根的 `environment/host_resources.py` 为明确标记的重任务设置一个共享槽位。板卡锁独立，轻量查询仍可执行。`experiment.py` 保存排队时间、最低可用内存和交换空间、命令峰值及异常堆栈。`archive.py` 只在只读指纹计算遇到内存分配错误时最多重试两次，每次缩小读取块并从头核对。",
+    "files": {
+      "cli192/tools/recalibrate.py": "按版本、条数、校准窗口和优化方法查看可比历史。--plan 只读，--budget-minutes 同时考虑排队时间。",
+      "cli192/tools/build_context.py": "将定形和编译纳入主机队列，先核对使用的量化图和 CLI 来源。",
+      "cli192/tools/lfm_reference.py": "高精度回答生成先申请主机槽位。",
+      "cli192/tools/ptq_audit.py": "提前核对各实验与题库，量化权重检查和 CPU 对照在同一重任务中执行。",
+      "cli192/tools/ptq_ranges.py": "高精度范围采集排队，已有范围的轻量比较保持独立。",
+      "cli192/tools/ptq_natural.py": "高精度原文参考使用主机槽位，设备原文测试单独申请板卡锁。",
+      "cli192/tools/ptq_longcheck.py": "生成高精度长文参考时排队，复算已有长文结果时无需排队。"
+    },
+    "verify": "在 WSL 的管理根运行 `python3 environment/test_experiment.py`。再用 `python3 branches/lfm2.5/cli192/tools/recalibrate.py --size 256 --plan --budget-minutes 20` 验证超时拦截。把 `--size 256` 改成 `--size 32 --weight-optimization hessian`，同一预算下应允许启动。两次都保留 `--plan`，不会启动量化。",
+    "reason": "真实子进程测试确认重任务互斥，也确认轻量任务和板卡锁能独立工作。主动中断和程序错误分别归档。监测报错时保留计算程序的退出码。归档不完整时禁止回收。",
+    "risk": "两种配置的预算分别只有一次完整历史可用。恢复任务沿用完整实验的保守估计，时间预算不强制终止已开工的任务。单进程常驻内存峰值不代表所有进程合计。虚拟盘和 D 盘共用同一物理介质，余量不能相加。",
+    "question": "为什么 20 分钟预算会拒绝普通 256 条，却允许 32 条加 Hessian？",
+    "answer": "同配置的完整记录分别耗时约 65 分 37 秒和 14 分 55 秒。后者仍需把实际排队时间算进去。不同条数之间没有直接按比例换算。",
+    "next": "积累更多同条件的成功记录。比较预计时间与实际时间，观察量化期间的内存最低值和取消原因。",
+    "related": [
+      "LFM-018",
+      "LFM-024"
+    ],
+    "group": "2048c 开发环境",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "ae162ec",
+    "data": [
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "历史估时与预算判断",
+        "path": [
+          "resources"
+        ],
+        "fields": [
+          "预算分钟",
+          "普通256预计秒",
+          "普通256预算",
+          "Hessian32预计秒",
+          "Hessian32预算"
+        ]
+      },
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "本次普通 32 条恢复任务",
+        "path": [
+          "resources"
+        ],
+        "fields": [
+          "采样次数",
+          "子进程峰值GiB",
+          "最低可用内存GiB"
+        ]
+      },
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "三条练习及普通 32 条的四个临时目录",
+        "path": [
+          "resources"
+        ],
+        "fields": [
+          "回收工作区字节"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "LFM-026",
+    "title": "按清单配对实验，避免编号为空或选错对照",
+    "stage": "host",
+    "aliases": [
+      "PTQ",
+      "2048c",
+      "自动配对",
+      "依赖",
+      "--registered",
+      "--tree",
+      "runs.py",
+      "ptq_registry",
+      "实验编号"
+    ],
+    "why": "原来的复算命令需要手填多列长编号。曾有一次两个编号都为空，另外同名的校准任务也可能不止一个。随目录日期选择来源可能让旧报告悄悄换掉对照。",
+    "change": "`environment/runs.py` 根据编号、阶段、上游、窗口和校准方案筛选。`--one` 只接受唯一结果，`--tree` 递归列出依赖和文件指纹。管理根的 `ptq_registry.py` 按原始清单将各组构建、主板测、逐步对照、重新读入、长回答、长文检索和原文预测一一配对。先核对所有角色，再开始新的统计任务。",
+    "files": {
+      "experiments/evidence/ptq2048_sources.json": "固定 50 份主清单以外的 13 份补充来源，包含长回答参考、固定历史和长文题库。",
+      "cli192/tools/stream_job.py": "统一核对运行编号、模型、阶段、通过状态和文件指纹。",
+      "cli192/tools/score_ptq.py": "按注册顺序自动配对，同步检查设备包、窗口、提示词和固定历史。保留手工传参入口。",
+      "cli192/tools/ptq_longcheck.py": "按同一登记表选取长文题库及板测编号。拒绝误传短问答输入。",
+      "cli192/tools/verify_ptq.py": "原文预测明确使用登记编号，生成的三份报表共用同一份已通过复算的数据。"
+    },
+    "verify": "在 WSL 管理根执行 `python3 environment/runs.py lfm2.5 --kind lfm-context --cache 2048 --arm hessian --size 32`。在 `branches/lfm2.5/cli192/tools` 下用 `python3 score_ptq.py --registered ptq2048` 和 `python3 ptq_longcheck.py --registered ptq2048` 生成两份新统计。用 `cmp` 将新旧目录中的 summary.json 逐字节比较。",
+    "reason": "自动配对的两份摘要与手工指定原始编号的结果都相同。普通 32 条恢复后存在两份成功记录，要求唯一结果时会拒绝猜测。旧报告仍能在新增同名实验后原样复算。",
+    "risk": "查询和追溯主要读取清单。验收还要执行 L3 来核对完整文件和日志。对照方向会影响“由错变对”的数目，新增组时要保持基准在前。",
+    "question": "两次实验都显示普通 32 条，能否直接取更新的一次？",
+    "answer": "复现旧报告时应使用登记编号。比较新结果时要指定新编号，并核对构建来源、输入和同组诊断。仅凭日期和名称并不能确定两次运行的关系。",
+    "next": "新方案先以独立编号运行。核对设备包和原始输入后，预览 `python3 environment/ptq_registry.py --index` 的差异，经确认再登记新对照组。",
+    "related": [
+      "LFM-019",
+      "LFM-021",
+      "LFM-023"
+    ],
+    "group": "2048c 开发环境",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "ae162ec",
+    "data": [
+      {
+        "file": "experiments/evidence/environment2048.json",
+        "label": "来源和复算结果",
+        "path": [
+          "dependencies"
+        ],
+        "fields": [
+          "主清单",
+          "补充清单",
+          "自动配对组",
+          "综合摘要",
+          "长文摘要"
+        ]
+      }
+    ]
+  }
+]

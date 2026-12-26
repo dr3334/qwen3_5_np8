@@ -1,45 +1,55 @@
-# Qwen3.5 Dense 与 LFM2.5 在 MediaTek NP8 上的适配
+# LFM2.5-230M · SDK 3.4.2 与 CLI 1.9.2 uSDK
 
-在 Titan 1（MT8792 / mt6897，双核 MDLA 5.0）上，用 **MTK LLM SDK 3.4.2** 定形和量化模型，用 **CLI 1.9.2 的 uSDK** 执行。默认采用 W4A16，即 4 位权重和 16 位激活。转换工具为 Converter 8.16.0，编译工具为 NP8 8.0.11 build20260211 中的 ncc-tflite 8.2.31。
+> **公开分支**　请从 [装配指南](SETUP.md) 开始。模型新增文件直接提供，原版接口的改动在 [changes](changes/) 中。下方原开发提交号、标签及本机归档路径用于追溯实验，完整安装包和板测文件需自行准备。设备编号已替换，运行前请显式指定实际序列号。
 
-## 从哪里看起
+[学习目录](experiments/README.md) · [决策记录](experiments/decisions.md) · [本轮改动](experiments/CHANGES.md)
 
-`main` 放共用脚本、环境说明和通用 Skill。**两个模型各有一个长期开发分支**，对应源码、运行时和实验记录都在分支中。
+本分支为 `lfm2.5`。统一项目根目录在 Windows 的 `D:\qwen3_5_np8` 与 Ubuntu-22.04-D 的 `/qwen3_5_np8`，Git 在 Windows 上操作。保留原始安装目录和旧部署。
 
-| 目标 | 源码与运行时 | 教材 |
-| --- | --- | --- |
-| Qwen3.5-0.8B Dense 纯文本和单图输入 | [qwen3.5-dense](https://github.com/dr3334/qwen3_5_np8/tree/qwen3.5-dense) | [79 课](https://github.com/dr3334/qwen3_5_np8/blob/qwen3.5-dense/experiments/README.md) |
-| LFM2.5-230M 纯文本 | [lfm2.5](https://github.com/dr3334/qwen3_5_np8/tree/lfm2.5) | [28 课](https://github.com/dr3334/qwen3_5_np8/blob/lfm2.5/experiments/README.md) |
+## Titan 1 纯文本快速版
 
-- **先看实现**。每个分支的 `sdk342/mtk_llm_sdk/models/llm/` 提供模型配置和建模代码。`changes/` 记录注册、量化和厂商 CLI 接入的逐行增量。`cli192/` 包含本项目的运行时扩展与工具。
-- **先看原理**。Qwen 的 [视觉输入与计时](https://github.com/dr3334/qwen3_5_np8/blob/qwen3.5-dense/vision/PREFILL_VISION.md) 解释如何把图像转换成模型输入。LFM 的 [快速版](https://github.com/dr3334/qwen3_5_np8/blob/lfm2.5/FAST.md) 说明短卷积缓存、图内选词和持续调度。
-- **新增模型**。阅读 [SDK 扩展 Skill](skill/mtk-llm-sdk342/SKILL.md) 和 [实验记录流程](environment/WORKFLOW.md)。教材逐项列出修改文件、原因、实测范围和风险。
+本分支的独立贪心包为 `outputs/LFM816-Fast/device`。实测 128t 加 128 步，10 轮整体 Prefill 4556.09 token/s，Decode 160.61 token/s。使用同一包的扩展 main、运行库、图和共享权重。复现见 `FAST.md` 和 LFM-007 至 LFM-012。下方保留原版 main 的历史对照。
 
-## 本地使用
+## 默认转换器 8.16.0
 
-~~~powershell
-git clone https://github.com/dr3334/qwen3_5_np8.git
-Set-Location qwen3_5_np8
-git worktree add -b lfm2.5 branches/lfm2.5 origin/lfm2.5
-git worktree add -b qwen3.5-dense branches/qwen3.5-dense origin/qwen3.5-dense
+从管理根执行 `bash environment/prepare.sh lfm2.5`。转换、定形、编译使用 `bash branches/lfm2.5/sdk342/scripts/ptq.sh`。真机回归使用 `python3 environment/doctor.py live lfm2.5`，默认已验证包在 `outputs/Converter816/lfm2.5/device`。逐文件说明与分叉见 `experiments/lessons/LFM-006.md`。128t 加 32 步，预热一次，五次中位数为 2800.80 / 97.78 token/s。8.13 的原始记录保留在下方。
+
+## 模型支持的四个文件
+
+与官方 3.4.2 wheel 对照的核心提交为 `022f297`，标签为 `lfm25-sdk342-core`。本机旧 venv 已含早期适配，之前的 `bb2723d` 是相对这个环境的增量。重现请从 `sdk342-cli192-vendor` 开始。
+
+| sdk342/mtk_llm_sdk 下的文件 | 作用 |
+|---|---|
+| models/llm/configuration_lfm25.py | 配置 14 层混合模型、卷积长度、词表与权重映射 |
+| models/llm/modeling_lfm25.py | 实现 ShortConv、GQA、Chunk 和 Tail，卷积历史分成两组 8×64 |
+| utils/const.py | 将 lfm2.5 纳入 SUPPORTED_LLMS |
+| utils/utils.py | 解析 Lfm25Config、Lfm25ModelChunk、Lfm25Tail |
+
+额外三个 SDK 文件为 `ptq.py`、`shape_fixer.py`、`utils/quantized_model_utils.py`，分别处理短缓存补齐、固定 128t/1t 的输入类型与形状、卷积缓存量化参数对齐。原始权重的 model_type 是 lfm2。使用 `sdk342/scripts/lfm25_eval.json` 提供 SDK 要求的 lfm2.5 配置，准备脚本检查层序、卷积长度、维度和词表，并在独立工作副本更新权重路径。
+
+## CLI 1.9.2
+
+历史 CLI 提交 `225c272`。修改 `cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp`，把申请器切换到 CLI 自带的 DmaBufferAllocator。编译启用 USE_USDK_BACKEND 和 DISABLE_LLM_LEFT_PADDING。入口 main、mtk_llm.cpp 保留发行版。模型由 `cli192/config.yaml` 配置，选择 libneuron_adapter.8.so、128t、1t、1024c、INT16 cache 和 split mask。此分支不含 Qwen 运行时。
+
+## 运行库与发布包复核
+
+在 WSL 执行下面两条命令。优先用这里的脚本。归档的旧版 scripts 与 tools 中含原机历史路径及旧比较参数，保留供追溯。
+
+~~~bash
+bash /mnt/d/qwen3_5_np8/environment/prepare.sh lfm2.5
+bash /qwen3_5_np8/branches/lfm2.5/cli192/tools/package_np8.sh
 ~~~
 
-上述命令适用于全新克隆。教材可直接阅读。按 [环境与复现步骤](SETUP.md) 检查全部课程、从自备的 SDK 和 CLI 恢复本地源文件，或只装配一个模型。
+`/qwen3_5_np8/work/deps/lfm2.5` 单独保存 release-overlay、CLI 对象和编译日志。输出在 `D:\qwen3_5_np8\outputs\Converter816\lfm2.5\repack-*`。归档中 NP8 的两个 W4A16 DLA、分词器和 embedding 均按哈希复用，重新构建 libmtk_llm.so，原部署不变。当前重建的 libmtk_llm.so 与实测包哈希一致。
 
-## 同一测试条件下的板端结果
+早期 8.13 的八层真实权重 ShortConv 测试均通过，每层对比 128t 加十步 1t 与直接卷积，最大相对 L2 误差 1.991e-7。20 个设备文件通过校验。历史任务中的算术题与中文首都题有错答，未在本次解决。8.16 已另行重跑完整 PTQ。
 
-下表是 2026 年 12 月 25 日的历史实测。使用 CLI 1.9.2 原版 `main`、各分支对应的运行库和 8.16.0 转换结果。输入占 128 个位置，生成 32 步，预热 1 轮后取 5 轮中位数。**Prefill** 是处理输入的速度，**Decode** 是逐步生成的速度。初始化、图切换和图像处理单独计时。
+## 8.16 运行库复测与早期结果
 
-| 模型 | 文字位置 | 图像位置 | Prefill (token/s) | Decode (token/s) | 分阶段记录 |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Qwen3.5-0.8B 文本 | 128 | 0 | 1225.82 | 53.71 | [text](https://github.com/dr3334/qwen3_5_np8/blob/qwen3.5-dense/experiments/evidence/converter816.json) |
-| Qwen3.5-0.8B 图文 | 64 | 64 | 1225.30 | 54.57 | [vision](https://github.com/dr3334/qwen3_5_np8/blob/qwen3.5-dense/experiments/evidence/converter816.json) |
-| LFM2.5-230M 文本 | 128 | 0 | 2800.80 | 97.78 | [text](https://github.com/dr3334/qwen3_5_np8/blob/lfm2.5/experiments/evidence/converter816.json) |
+当前 cli192/tools/board_np8.py 已改为读取 8.16 包。下列命令会在 WSL 发起一次新的五题测试。脚本核对本分支重建的 libmtk_llm.so 和原版 main，再上传至独立临时目录。默认设备序列号 YOUR_ADB_SERIAL。
 
-Qwen 文本模式跳过视觉编码。图文测试使用 256 × 256 RGB 图像，预处理 0.35 ms，视觉编码器推理 44.87 ms，从请求到首个词元 151.95 ms。合图后每个 128 位置的语言块提交一次，每步生成提交一次，视觉编码另计。其他 Dense 规格未在这套板端配置上验证。
+~~~bash
+python3 /qwen3_5_np8/branches/lfm2.5/cli192/tools/board_np8.py
+~~~
 
-LFM 另有扩展入口和不同上下文容量的实验，不能直接与表中原版入口比较。量化可能改变生成结果，请同时看 [2048 上下文精度报告](https://github.com/dr3334/qwen3_5_np8/blob/lfm2.5/PTQ2048-精度报告.md) 和 [128 条校准对照](https://github.com/dr3334/qwen3_5_np8/blob/lfm2.5/experiments/lessons/LFM-027.md)。
-
-## 发布范围
-
-仓库提供适配代码、增量、教程、实验摘要和验证脚本。SDK 与 CLI 原始文件、工具安装包、权重、校准张量、图片、编译产物和整份运行日志均需在本地准备。历史提交编号仅用于追溯原开发记录。详见 [第三方材料说明](THIRD_PARTY.md)。
+早期 8.13 的 Titan 1 实测目录为 outputs/LFM25/runs/20261225_092715_746180。五条输入在同一原版 CLI 1.9.2 进程运行，使用 --one-prompt-per-line --read-tokens -m 31。结果见 cases.log 和 result.json，精简记录在 cli192/evidence/titan1.json。五组生成 ID 均与 artifacts/lfm2.5/results.json 的 NP8 记录逐项相同。英文巴黎、东京能答对，但 2 + 2 仍答 2，中文法国首都题仍答美国。这里只验证重新链接后的运行行为，不能据此判断通用质量或 128t 速度。

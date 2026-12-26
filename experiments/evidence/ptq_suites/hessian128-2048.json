@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "variant": "hessian128-2048",
+  "evidence_sha256": "57a22685d18bbcb59d984b68ed1b2735673018a01d86658a0b924b57f7dfa3b4",
+  "labels": 511,
+  "controls": {
+    "files": {
+      "added_tokens.yaml": "7c8ee48897620d113e2d32342a3df8cde89facabfdc17c1e8f277f043d60abb1",
+      "cases.txt": "646374f980a9412981884e9f5c2820f99d0e6dc0712fc0516823b24ae03c2433",
+      "config.yaml": "2fc378e86438a98803845f3a82d052a04042528d929417eb6b523090ec290ccd",
+      "libc++_shared.so": "77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754",
+      "libcommon.so": "c32ae37be18449a474018f6506cc077b733187b13bb8e01858b7fa293be9b8a7",
+      "libhf-tokenizer.so": "e816fa210918fe28435af8a7beb623e1f6491e7ff7a623d88cea119ea39c5d5e",
+      "libmtk_llm.so": "9db982e1cfa504fe9b024452a8c5036e9b36872c148a5f8f53c980325755aef2",
+      "libneuron_adapter.8.so": "b736282823390874e9567610c4a9704de9b4f053bae79809d4310966fb05af93",
+      "libre2.so": "cd1299e4cefab6472835df1563baeb9a5d40597dc12b83a5db4f973a4145670d",
+      "libsentencepiece.so": "299e11870576a4c19154da47999eea3251c7d7bdfbd9f20ea2cedddc08a29dc8",
+      "libtokenizer.so": "822a11d1ebaaa874379d378254b2c17ab5d59957670a72335a9bbbf2f76828fd",
+      "libyaml-cpp.so": "9fd9e555bdf03324ce72acb12a81390a8798740db078cd2fcbd93c2b82477493",
+      "main": "26ceb6e4beef0cc497248a938d0f3abd085478f59a3f6403de6005099a04000c",
+      "merges.txt": "b51825d7feed270cd938c6298a49989810dcf25c177624b4fd838269425fa1fe",
+      "paris.txt": "4f8c25ea58d83bdd9d752e7372d7c40b2218d28466cc4b5f141e5d90c85f2c90",
+      "story128.ids": "6fb029003f63e12707fe8a34769df7dfdc4ce2c5fd6f5f9d556341f78aa9cb07",
+      "version.txt": "185df658c7ac93e80c8650a56a4b3c99baf4b65f7c9c63e1004ee3ae189204fa",
+      "vocab.txt": "205f45f27ffd5a11c8761e3f75129792c2e84e2c3cf7bec4c63eadc95c664962"
+    },
+    "flags": [
+      "--arch=mdla5.0",
+      "--opt=3",
+      "--opt-footprint",
+      "--opt-aggressive",
+      "--stable-linearize",
+      "--gno=LTS",
+      "--gno-exp",
+      "--gno-non-4d-tiling",
+      "--fc-to-conv",
+      "--split-16a4w-conv-oc",
+      "--mdla-int16-lut",
+      "--l1-size-kb=3072",
+      "--num-mdla=2",
+      "--suppress-input",
+      "--suppress-output",
+      "--show-memory-summary",
+      "--show-exec-plan",
+      "--disallow-bridge"
+    ],
+    "board": "Titan 1\nmt6897\nMT8792",
+    "serial": "TITAN1_REFERENCE",
+    "cpu": "f0",
+    "powerhal_ms": [
+      30000,
+      25000
+    ],
+    "versions": {
+      "sdk": "3.4.2",
+      "converter": "8.16.0",
+      "cli": "1.9.2",
+      "np8": "8.0.11 build20260211",
+      "ncc": "8.2.31"
+    }
+  },
+  "groups": {
+    "mix32_hessian": {
+      "device": "7f0359059d3a3e434bc2f2bb5d36db7b8027fb40dded8f11f0b5d7b5e274eca6",
+      "entry_sha256": "9832f1c8547dc1f63a9665d85656b939a9ba20fc59bee501ce90c23e83bbdf47",
+      "calibration": {
+        "examples": 32,
+        "tokens": 9937,
+        "max": 985
+      }
+    },
+    "mix128_hessian": {
+      "device": "cd0d595a45e81a3b137898f6c1b2faa60151fa28050c5788dd2d3aca83c3b76d",
+      "entry_sha256": "9832f1c8547dc1f63a9665d85656b939a9ba20fc59bee501ce90c23e83bbdf47",
+      "calibration": {
+        "examples": 128,
+        "tokens": 41769,
+        "max": 1023
+      }
+    }
+  },
+  "runs": {
+    "20261225_224903_874988": {
+      "kind": "lfm-reference",
+      "manifest_sha256": "9a30bd5659833a196d67667f611ff043a7e7970720f55a1e2d064eff5f28742d"
+    },
+    "20261226_121947_437493": {
+      "kind": "lfm-reference",
+      "manifest_sha256": "35c05b62f35387105ed228cd35a76c2753c3d19b3f0d750a5fd7e162b97ff34a"
+    },
+    "20261226_134715_618807": {
+      "kind": "lfm-fp32-timing",
+      "manifest_sha256": "1988bd308a13dc0dcb4897ff150b188df67c7a001d81e2ff1159ab6eb5d080fa"
+    },
+    "20261225_233628_656673": {
+      "kind": "lfm-long-probe",
+      "manifest_sha256": "ed7e5ef3ebedd27c71a7f2b724f73c9d2034a2fc8b781b3319b50e2fcb9bc089"
+    },
+    "20261226_001408_107377": {
+      "kind": "lfm-natural",
+      "manifest_sha256": "8542a5af65bf6386a84e39e4a4b5bb039b7950c56c7579d2310127e7cdf9511a"
+    },
+    "20261226_134150_720079": {
+      "kind": "lfm-ptq-comparison",
+      "manifest_sha256": "83a67ef1a0da5a9230b9869e30f41613139335a244d63b0d79ec6220808ab3c5"
+    },
+    "20261226_134357_483578": {
+      "kind": "lfm-ptq-review",
+      "manifest_sha256": "517e4e52550b3231fbaf0f630b812012a9afef7a6eee925900c50e48d45b27b4"
+    },
+    "20261226_134204_907953": {
+      "kind": "lfm-long-score",
+      "manifest_sha256": "3069c233cc831f38f085e6a27575e8827cc3d157c91581e23c0fbd8cbb92a3e6"
+    },
+    "20261226_002223_179498": {
+      "kind": "lfm-ptq-review",
+      "manifest_sha256": "c78cb9242a986271b21d4da6e42797b34e491d74db57403d2c77ec30a243d24c"
+    },
+    "20261226_122949_208334": {
+      "kind": "lfm-range-compare",
+      "manifest_sha256": "8137506527477d7b4b0554f31ec6f5f72c60c8d4cd62c2a47daa620a9fc48ec9"
+    },
+    "20261225_233909_022161": {
+      "kind": "lfm-context",
+      "manifest_sha256": "9308f99d59686a9829ff365fffb3cc3c447c983b7f3820b87c2f10cdaf0c28d1"
+    },
+    "20261226_114501_627573": {
+      "kind": "lfm-board-context",
+      "manifest_sha256": "ea27105bb76e74f1783ac09afaab7ec5d710cf3463fccdc32ce3846bbbc5b7e0"
+    },
+    "20261226_114640_638467": {
+      "kind": "lfm-teacher",
+      "manifest_sha256": "79f597d2467b8175677aaa0ebfc5cbf8302579dbf3d8cb2cc05cbbcbc44b1880"
+    },
+    "20261226_114735_751356": {
+      "kind": "lfm-board-context",
+      "manifest_sha256": "74843f8440df7eb30d51f62d2b4db11e80481268c810fa8f0b7a28cefec24f80"
+    },
+    "20261226_114858_577534": {
+      "kind": "lfm-board-context",
+      "manifest_sha256": "a863cbbbe70e9de2cb782d54f6689d46640d38ac83fc78ba7190e82bad23587a"
+    },
+    "20261226_114924_502653": {
+      "kind": "lfm-natural",
+      "manifest_sha256": "7267967f0f00e5c35438a650983883e8e21e906189a6690bf912d20aa197f487"
+    },
+    "20261225_231942_950008": {
+      "kind": "lfm-ptq",
+      "manifest_sha256": "58405428e787bf564481eaf36fa15ecb101f5776eea1944311c1e2bac6f2e471"
+    },
+    "20261225_234940_381321": {
+      "kind": "lfm-ptq-audit",
+      "manifest_sha256": "ff19b68276fd696a857791677c82c56ea953403cb2f7eb6439ceab296cffbcbe"
+    },
+    "20261226_121913_515083": {
+      "kind": "lfm-context",
+      "manifest_sha256": "93d6914e7c12eaad9fc99f4e0c2224b06637c5772492137bf966aaec9bd37bb5"
+    },
+    "20261226_133642_153163": {
+      "kind": "lfm-board-context",
+      "manifest_sha256": "3281e4e876ee904b5a717c5f075c9b3649e00286751c83c9e6ba6577ce4f5935"
+    },
+    "20261226_133836_899775": {
+      "kind": "lfm-teacher",
+      "manifest_sha256": "b29f0fd9062559710c4e6d28efebeb28aaab3945441b7c332a52a944280a6980"
+    },
+    "20261226_133934_523734": {
+      "kind": "lfm-board-context",
+      "manifest_sha256": "e4dc09b93d5d64a3c153680a66e7c37d2787f0477878e3ab7ad954383ce04e45"
+    },
+    "20261226_134045_865603": {
+      "kind": "lfm-board-context",
+      "manifest_sha256": "ecb96dede72fe0f333b9d6251aca3b2652d2cf49685bb3e6b72e08bac1abbe69"
+    },
+    "20261226_134111_202696": {
+      "kind": "lfm-natural",
+      "manifest_sha256": "42d2748b3328eb4b190b7e866321e187889d0fe6a76a8e5fbf817a713ff92764"
+    },
+    "20261226_112436_422876": {
+      "kind": "lfm-ptq",
+      "manifest_sha256": "5941a217a37e4c6c3e021b1c9e947c88c94413c9297fc902a2e850d453727665"
+    },
+    "20261226_122239_639306": {
+      "kind": "lfm-ptq-audit",
+      "manifest_sha256": "0b32f640b99436b9b2228c35bedbae98baf631e3ed98a69e484bddd907de01bc"
+    }
+  }
+}

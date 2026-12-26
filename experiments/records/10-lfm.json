@@ -1,0 +1,324 @@
+[
+  {
+    "id": "LFM-001",
+    "title": "从 3.4.2 发行 wheel 添加四个模型文件",
+    "group": "LFM2.5 适配",
+    "stage": "host",
+    "decision": "use",
+    "aliases": [
+      "LFM2.5",
+      "lfm2.5",
+      "lfm2",
+      "230M",
+      "注册"
+    ],
+    "commit": "022f297",
+    "files": {
+      "sdk342/mtk_llm_sdk/models/llm/configuration_lfm25.py": "解析 LFM 配置，记录 ShortConv 与 GQA 层序、词表及映射。",
+      "sdk342/mtk_llm_sdk/models/llm/modeling_lfm25.py": "实现 ShortConv、GQA、Chunk 和 Tail。",
+      "changes/sdk342/mtk_llm_sdk/utils/const.py.json": "注册 SDK 模型类型 lfm2.5。",
+      "changes/sdk342/mtk_llm_sdk/utils/utils.py.json": "解析 Lfm25Config、Lfm25ModelChunk、Lfm25Tail。",
+      "sdk342/scripts/lfm25_eval.json": "将原始 lfm2 配置转换成 SDK 所需类型，保留结构参数。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/checks.json",
+        "label": "模型与导出约束",
+        "fields": [
+          "layers",
+          "hidden",
+          "conv",
+          "context"
+        ]
+      }
+    ],
+    "why": "本机已有适配过的 SDK。以其作为起点会看不到实际需要的四个改动。",
+    "change": "从发行 wheel 创建独立 overlay，比较四文件提交与基线。核对原模型 lfm2 的 14 层、缓存宽度与词表，准备 SDK 的配置副本。",
+    "verify": "用 git diff --stat sdk342-cli192-vendor lfm25-sdk342-core 核对文件，验证实际类解析与真实权重。",
+    "reason": "独立分支可重放四文件模型接入。PTQ 与 CLI 改动另记。",
+    "risk": "此证据只覆盖 LFM2.5-230M，不表示该分支支持 Qwen 或其他尺寸。",
+    "question": "配置中的 lfm2 和 lfm2.5 为什么可以不同？",
+    "answer": "前者是源权重配置类型，后者是 SDK 注册类型。必须同时核对层序、维度和张量键。",
+    "next": "先跑逐层 ShortConv，再进行量化和端口布置。",
+    "related": [
+      "LFM-002",
+      "LFM-003"
+    ]
+  },
+  {
+    "id": "LFM-002",
+    "title": "用直接卷积对照 ShortConv 的缓存",
+    "group": "LFM2.5 适配",
+    "stage": "host",
+    "decision": "use",
+    "aliases": [
+      "ShortConv",
+      "causal",
+      "conv",
+      "cache",
+      "FP32"
+    ],
+    "commit": "e2fbec9",
+    "files": {
+      "sdk342/mtk_llm_sdk/models/llm/modeling_lfm25.py": "将卷积历史映射到两组 8×64 的缓存接口。",
+      "sdk342/scripts/check.py": "真实权重下比较整段直接卷积与分步缓存。",
+      "evidence/shortconv.tsv": "保留每层最大相对 L2 和余弦。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/checks.json",
+        "label": "8 层汇总",
+        "fields": [
+          "conv",
+          "max_relative_l2"
+        ]
+      },
+      {
+        "file": "experiments/evidence/checks.json",
+        "label": "逐层样本",
+        "fields": [
+          "layer",
+          "relative_l2",
+          "cosine"
+        ],
+        "path": [
+          "tests",
+          0
+        ]
+      },
+      {
+        "file": "experiments/evidence/checks.json",
+        "label": "逐层样本",
+        "fields": [
+          "layer",
+          "relative_l2",
+          "cosine"
+        ],
+        "path": [
+          "tests",
+          6
+        ]
+      },
+      {
+        "file": "experiments/evidence/checks.json",
+        "label": "逐层样本",
+        "fields": [
+          "layer",
+          "relative_l2",
+          "cosine"
+        ],
+        "path": [
+          "tests",
+          7
+        ]
+      }
+    ],
+    "why": "直接卷积有完整前缀。静态推理只能读取历史，容易遇到左补位、移位或裁剪顺序错误。",
+    "change": "取同一真实层权重和 138 个输入。参考一次做因果卷积，被测先跑 128t，再跑 10 个 1t，并裁到 1024 缓存槽。",
+    "verify": "逐层拼接输出后计算相对 L2 和最小余弦，确认八个 ShortConv 全部覆盖。",
+    "reason": "归档的八层最大相对 L2 约 1.99×10⁻⁷。",
+    "risk": "主机 FP32 只证明该布局和历史逻辑，无法代替端侧 INT16 测试。",
+    "question": "为什么要做十步 1t？",
+    "answer": "缓存移位和裁剪会在多步之后累计。只跑一步可能没读到错误帧。",
+    "next": "增加短首块与复位，随后核对真实 DLA 的端口和量化尺度。",
+    "precision": "主机 FP32"
+  },
+  {
+    "id": "LFM-003",
+    "title": "让 W4A16 的 128t 与 1t 接口对齐",
+    "group": "LFM2.5 适配",
+    "stage": "compile",
+    "decision": "use",
+    "aliases": [
+      "PTQ",
+      "W4A16",
+      "shape",
+      "128t",
+      "1t",
+      "NP8"
+    ],
+    "commit": "e2fbec9",
+    "files": {
+      "changes/sdk342/mtk_llm_sdk/ptq.py.json": "处理量化样本与短缓存补齐。",
+      "changes/sdk342/mtk_llm_sdk/shape_fixer.py.json": "固定 prefill/decode 形状和类型。",
+      "changes/sdk342/mtk_llm_sdk/utils/quantized_model_utils.py.json": "统一卷积缓存的量化参数。",
+      "sdk342/scripts/w4a16.json": "保存权重与激活精度。",
+      "sdk342/scripts/compile.sh": "保留 NP8 命令，历史路径需按 README 绑定。",
+      "evidence/SHA256SUMS.txt": "按发布包复核 DLA 与同包文件。"
+    },
+    "data": [
+      {
+        "file": "experiments/evidence/checks.json",
+        "label": "历史发布包",
+        "fields": [
+          "package_files",
+          "prefill_bytes",
+          "decode_bytes"
+        ]
+      }
+    ],
+    "why": "两种静态形状间要传递缓存。单独转换时，同一整数可能对应不同实值。",
+    "change": "用独立 overlay 完成 PTQ，固定 128t、1t、1024c，校验输出与下一形状输入尺度。两张 DLA 同发布包独立保存。",
+    "verify": "用 L2 核对 20 个文件的 SHA-256，检查两张 DLA 的清单引用。重建 PTQ 时另比缓存形状、类型、尺度与零点。",
+    "reason": "当前归档的两个 NP8 W4A16 图通过清单校验并用于 CLI 回归。",
+    "risk": "本轮没有重跑 PTQ。历史编译脚本含旧路径，不能把复核写成新编译。",
+    "question": "为什么形状一致还要比较尺度？",
+    "answer": "缓存的存储范围可以吻合，实值范围仍可能不同，跨形状复用会失真。",
+    "next": "权重或校准变化时生成新包，不复用旧包的板测结果。"
+  },
+  {
+    "id": "LFM-004",
+    "title": "用发行版 CLI main 与 DMA 运行时加载",
+    "group": "LFM2.5 适配",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "CLI192",
+      "DMA",
+      "right-padding",
+      "main"
+    ],
+    "commit": "225c272",
+    "files": {
+      "changes/cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp.json": "把申请器切到 CLI 的 DmaBufferAllocator。",
+      "cli192/config.yaml": "NP8 适配器、128t、1t、1024c、INT16 cache 和 split mask。",
+      "cli192/tools/build_usdk.sh": "在隔离环境启用 uSDK 与禁用左补位。",
+      "cli192/tools/board_np8.py": "核对发行 main、重链接库和模型包，再复制到独立目录。"
+    },
+    "data": [
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "Titan 1 重建库记录",
+        "fields": [
+          "purpose",
+          "board",
+          "cli",
+          "backend",
+          "library"
+        ]
+      },
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "样例首条",
+        "fields": [
+          "index",
+          "prompt",
+          "output"
+        ],
+        "path": [
+          "rows",
+          0
+        ]
+      }
+    ],
+    "why": "SDK 成功导出不能保证 CLI 1.9.2 能注册缓冲或复用正确的模型库。",
+    "change": "保留发行 main 与生成接口，只补 DMA 申请器和对应静态 YAML。构建时启用 uSDK 后端与关闭左补位。",
+    "verify": "先校验发行 main 和重建库指纹，再用五例板端回归比原有 NP8 ID。L3 可从原日志重算。",
+    "reason": "已在 Titan 1 独立目录使用重建库跑完五组回归。",
+    "risk": "短例没有完整的 128+32 和持续运行协议，不能提供可比较的稳态速度。",
+    "question": "为何需要锁住运行库指纹？",
+    "answer": "换库后即使文件名相同，分配、补齐、状态和结果也可能改变。",
+    "next": "若要发布速度结果，另建同温交错的持续运行基准。",
+    "related": [
+      "LFM-005"
+    ]
+  },
+  {
+    "id": "LFM-005",
+    "title": "逐 ID 回归，保留模型自己的错答",
+    "group": "LFM2.5 适配",
+    "stage": "replay",
+    "decision": "baseline",
+    "aliases": [
+      "5例",
+      "smoke",
+      "逐ID",
+      "known",
+      "issues"
+    ],
+    "commit": "7a8cdf5",
+    "files": {
+      "cli192/tools/board_np8.py": "对固定输入使用 --one-prompt-per-line --read-tokens，并保留原始日志。",
+      "cli192/evidence/titan1.json": "保存五组生成 ID、输出与本次运行库/包指纹。",
+      "sdk342/scripts/check_prompt.py": "历史固定输入的准备方式。"
+    },
+    "data": [
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "样例 1",
+        "fields": [
+          "index",
+          "prompt",
+          "output"
+        ],
+        "path": [
+          "rows",
+          0
+        ]
+      },
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "样例 2",
+        "fields": [
+          "index",
+          "prompt",
+          "output"
+        ],
+        "path": [
+          "rows",
+          1
+        ]
+      },
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "样例 3",
+        "fields": [
+          "index",
+          "prompt",
+          "output"
+        ],
+        "path": [
+          "rows",
+          2
+        ]
+      },
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "样例 4",
+        "fields": [
+          "index",
+          "prompt",
+          "output"
+        ],
+        "path": [
+          "rows",
+          3
+        ]
+      },
+      {
+        "file": "cli192/evidence/titan1.json",
+        "label": "样例 5",
+        "fields": [
+          "index",
+          "prompt",
+          "output"
+        ],
+        "path": [
+          "rows",
+          4
+        ]
+      }
+    ],
+    "why": "重建运行库后，需要分清行为兼容性和模型本来会不会答对。",
+    "change": "对五个固定输入逐项比较生成 ID。既保留正确英文题，也记录算术和中文首都题的错误。",
+    "verify": "运行 L3 读原始 cases.log、现有 titan1.json 和旧 NP8 结果。先核日志哈希，再逐条比较。",
+    "reason": "五条 ID 一致。英文巴黎和东京正确，2+2 输出 2，中文法国首都答美国。",
+    "risk": "这属于运行时回归，不能当任务质量验收。",
+    "question": "为何错误答案也应该入回归？",
+    "answer": "它可以证明新运行库没有在同一输入下改变现有行为。语义质量需要另立指标。",
+    "next": "增加独立语言和任务的语义评估，发布时同时报告行为回归和质量。",
+    "related": [
+      "LFM-004"
+    ]
+  }
+]

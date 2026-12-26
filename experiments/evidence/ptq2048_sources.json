@@ -1,0 +1,61 @@
+{
+  "evidence_sha256": "31a3bc6348280890e52c34cd2d7ee3a29dd7a7e95a1091ac43f5fd40771a0250",
+  "long_reference": "20261225_230253_059625",
+  "probe": "20261225_233628_656673",
+  "fixed": "20261225_230012_200278",
+  "ranges": "20261225_233140_671519",
+  "extra": {
+    "20261225_222827_901461": {
+      "kind": "lfm-context",
+      "manifest_sha256": "557823465edb0bcde20d92a520c348b8667f81f8d3ff7f66c27aa758e48ccfce"
+    },
+    "20261225_230012_200278": {
+      "kind": "lfm-fixed-prompts",
+      "manifest_sha256": "353449f7c7ee22507568248d6d88b9f9f2e3db64b2c5992d00050713953874ea"
+    },
+    "20261225_230253_059625": {
+      "kind": "lfm-reference",
+      "manifest_sha256": "017fa3609058c7fecc4c2557d0d9c07b97041ef299cd992fecf86da7cac6403c"
+    },
+    "20261225_232355_413711": {
+      "kind": "lfm-ptq-comparison",
+      "manifest_sha256": "422a0b59234bd0a77d68c57766d016b66d501e874c04ebb073278c8e58e3f87b"
+    },
+    "20261225_232938_557162": {
+      "kind": "lfm-ptq-review",
+      "manifest_sha256": "2b3a90b4b9bd128385ff00c9247a6d1f9475e68b004a380baac3cdb391ad9523"
+    },
+    "20261225_233140_671519": {
+      "kind": "lfm-ranges-fp32",
+      "manifest_sha256": "09e53277494c34248bf56d64c2084a1788f52a54ac5e2b62d85884201a450f61"
+    },
+    "20261225_233628_656673": {
+      "kind": "lfm-long-probe",
+      "manifest_sha256": "ed7e5ef3ebedd27c71a7f2b724f73c9d2034a2fc8b781b3319b50e2fcb9bc089"
+    },
+    "20261225_235142_731694": {
+      "kind": "lfm-ptq-comparison",
+      "manifest_sha256": "1cea179287232787246e7fdc6a4a45b156b071d4180679dfd50c99226ddb2b62"
+    },
+    "20261225_235326_946843": {
+      "kind": "lfm-ptq-review",
+      "manifest_sha256": "8986348efe155bd3252bf6fdc21d8a1b63a3c6ed4022c405ae4a30fcb831da11"
+    },
+    "20261226_001452_706337": {
+      "kind": "lfm-ptq-comparison",
+      "manifest_sha256": "53b1bb923d4a20237406e21f09693bee84798f22845f195c326154215aab2d37"
+    },
+    "20261226_001535_414908": {
+      "kind": "lfm-ptq-review",
+      "manifest_sha256": "5f37054bed0200ee6ceeeea91a5dd8d49d8a321718924abc2c64d33646d670d8"
+    },
+    "20261226_001613_132740": {
+      "kind": "lfm-ptq-comparison",
+      "manifest_sha256": "78e056c137253b07749b143c9cb140dc8b9541b95c58701a0072e23d24af65ff"
+    },
+    "20261226_001810_674526": {
+      "kind": "lfm-ptq-review",
+      "manifest_sha256": "472cf8fa2bc9063028c2a4bd64e9b0822975840960006509a1d476b00c824ae8"
+    }
+  }
+}

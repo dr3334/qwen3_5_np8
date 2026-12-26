@@ -1,0 +1,184 @@
+{
+  "archive_root": "outputs/experiments/lfm2.5",
+  "versions": {
+    "sdk": "3.4.2",
+    "converter": "8.16.0",
+    "cli": "1.9.2",
+    "np8": "8.0.11 build20260211",
+    "ncc": "8.2.31"
+  },
+  "mode": "本轮主机验证和历史设备日志复算，无新增真机数据",
+  "management": "88ae89403d7dc624eadb6572cbac54255ee653dc",
+  "source": "ae162ecd68137543d4545f7d555691e6f9547830",
+  "acceptance": {
+    "设备包": 10,
+    "校准方案": 5,
+    "通过清单": 63,
+    "归档文件": 993,
+    "清理回执": 31,
+    "判读数": 880,
+    "环境测试": 18,
+    "模型测试": 15,
+    "计时测试": 3,
+    "首预测": 200,
+    "真实解码": 2426,
+    "全量检查": "20261226_091439_592948",
+    "单组检查": "20261226_091245_782400"
+  },
+  "board_recovery": {
+    "恢复位置": 2626,
+    "真实解码": 2426,
+    "解码相同": 2042,
+    "历史重跑占板秒数": 53.841,
+    "新增板测": 0,
+    "原失败编号": "20261226_000742_994767",
+    "离线恢复编号": "20261226_084633_432291",
+    "summary_sha256": "a36b9ef7a94868ca22bcf2c428ca3c4ebdb5cbe7ccd53228d39bf68649fb7f89",
+    "positions_sha256": "abffbe6cac52e4a97a19349791e9f819b64cfc30cd9c3bbf3ac163761b4298f0"
+  },
+  "ptq_recovery": {
+    "校准条数": 32,
+    "批次": 64,
+    "文件": 960,
+    "文本片段": 9937,
+    "重复采集次数": 0,
+    "一致的量化图": 15,
+    "一致的词嵌入": 1,
+    "一致的配置": 16,
+    "恢复耗时秒": 451.642,
+    "原采集秒": 39.86,
+    "校准文件清单指纹": "efae2d79e2bd7a7239842af7e581f1490dd139df0bc8284c01bc9b6fc5b26c47",
+    "主动停止编号": "20261226_090424_533158",
+    "恢复编号": "20261226_090531_180619",
+    "工具警告": "原普通 32 条和恢复任务均提示 PyTorch 版本超出 Converter 支持范围，以及标量除法告警。量化目录 32 个文件逐字节一致。"
+  },
+  "smoke": {
+    "校准文件": 90,
+    "文本片段": 904,
+    "清单指纹": "a3fa828e9e28aa4a9bc1f46ee9a6bcb68cbd6229f199a18d10a3486e1e948fce"
+  },
+  "resources": {
+    "预算分钟": 20,
+    "普通256预计秒": 3937.1,
+    "Hessian32预计秒": 894.5,
+    "普通256预算": "拒绝启动",
+    "Hessian32预算": "允许启动",
+    "采样次数": 224,
+    "子进程峰值GiB": 3.938,
+    "最低可用内存GiB": 9.342,
+    "回收工作区字节": 4244205568
+  },
+  "dependencies": {
+    "主清单": 50,
+    "补充清单": 13,
+    "自动配对组": 5,
+    "综合摘要": "逐字节相同",
+    "长文摘要": "逐字节相同",
+    "comparison_sha256": "2a69f84b18063edd990fdcd949d6208a198bbcd8b2924f86069ef2c191bfc472",
+    "long_sha256": "29c05a748e0fda9789760dc9070eec02ba0982aca143113026bf5ad07e267e0a"
+  },
+  "runs": {
+    "full": {
+      "run": "20261226_091439_592948",
+      "kind": "offline",
+      "state": "passed",
+      "manifest_sha256": "26f4b44172a8ff102a19c71f2e44f04cf201df913a527d79eba13befb0d2401f"
+    },
+    "single": {
+      "run": "20261226_091245_782400",
+      "kind": "offline",
+      "state": "passed",
+      "manifest_sha256": "7c83449a02cdfcf5740524c7d7c682e7e8ef25ca2cf7cca417247df3b78cfbef"
+    },
+    "five": {
+      "run": "20261226_090926_950580",
+      "kind": "offline",
+      "state": "passed",
+      "manifest_sha256": "276a466b2f6b3b963f2e466082825fe043e0fa6a0d966eb429a7708582037ccd"
+    },
+    "failed_board": {
+      "run": "20261226_000742_994767",
+      "kind": "lfm-teacher",
+      "state": "failed",
+      "manifest_sha256": "2a64cd3411acb0d19c91a138011653aee93a40a5fbee3af2b0948f2a14c62c58"
+    },
+    "repeated_board": {
+      "run": "20261226_001338_638457",
+      "kind": "lfm-teacher",
+      "state": "passed",
+      "manifest_sha256": "b756573aee846bc32fed76a29ea9452f787266605a573d41d5b966803a396b47"
+    },
+    "offline_recovery": {
+      "run": "20261226_084633_432291",
+      "kind": "lfm-teacher",
+      "state": "passed",
+      "manifest_sha256": "75fd8a8cec1bfc07730eb6d14315c27f0006271bd273d743ef059b0d1034a0c9"
+    },
+    "smoke": {
+      "run": "20261226_085545_599636",
+      "kind": "lfm-calibration-smoke",
+      "state": "passed",
+      "manifest_sha256": "909d3019983fa4a7029963332f4a6e644a50f445a6f58b87214efc22fb476d89"
+    },
+    "smoke_recovery": {
+      "run": "20261226_085630_019805",
+      "kind": "lfm-calibration-smoke",
+      "state": "passed",
+      "manifest_sha256": "2ff5f771d65393d8e7240198c7a1166988707ba59ab4fa1489e0ec70c246092d"
+    },
+    "ptq_cancelled": {
+      "run": "20261226_090424_533158",
+      "kind": "lfm-ptq",
+      "state": "cancelled",
+      "manifest_sha256": "7da74a70a2b2c14b9bc4d0aad9d0f066f4be8e36871a0cb0b9e9c4efcc7758e3"
+    },
+    "ptq_recovery": {
+      "run": "20261226_090531_180619",
+      "kind": "lfm-ptq",
+      "state": "passed",
+      "manifest_sha256": "b0ddf7bec14976d9e2600faf5005fe4179f732dee2ea152221ea2a1582b7ec8d"
+    },
+    "ptq_base": {
+      "run": "20261225_225823_793933",
+      "kind": "lfm-ptq",
+      "state": "passed",
+      "manifest_sha256": "f89f35b3d35242f23996f6f540cc692296abefccd68e12b4151106ad726a0216"
+    },
+    "plain256": {
+      "run": "20261225_224840_797142",
+      "kind": "lfm-ptq",
+      "state": "passed",
+      "manifest_sha256": "a4a526f5320c41ab3a7d7b5887efc3969ff92df307a5c4a0bb166651639c62ee"
+    },
+    "hessian32": {
+      "run": "20261225_231942_950008",
+      "kind": "lfm-ptq",
+      "state": "passed",
+      "manifest_sha256": "58405428e787bf564481eaf36fa15ecb101f5776eea1944311c1e2bac6f2e471"
+    },
+    "comparison": {
+      "run": "20261226_002144_287632",
+      "kind": "lfm-ptq-comparison",
+      "state": "passed",
+      "manifest_sha256": "4363afbdc2f7b06cbbc581b02fdfd58785421bfe6dd1ef3b16e2e0b78d0af713"
+    },
+    "new_comparison": {
+      "run": "20261226_090712_580952",
+      "kind": "lfm-ptq-comparison",
+      "state": "passed",
+      "manifest_sha256": "7f155aa44d85e0d9099d2648a66fa72aa1d2be7028ab284988b45108529271cf"
+    },
+    "long": {
+      "run": "20261226_002224_104336",
+      "kind": "lfm-long-score",
+      "state": "passed",
+      "manifest_sha256": "b872f86dc6746d16f86c6a253c8778ec7113a5c0c15089cafef60d3f1818076a"
+    },
+    "new_long": {
+      "run": "20261226_090746_989028",
+      "kind": "lfm-long-score",
+      "state": "passed",
+      "manifest_sha256": "c83d15462ade3afca0e787e4ef2821079cf5ca76f233a3882859286c3193cd67"
+    }
+  }
+}

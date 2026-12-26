@@ -1,0 +1,416 @@
+[
+  {
+    "id": "LFM-009",
+    "title": "先量出每步 CPU 的耗时，再比较 Release 和 NEON",
+    "group": "运行时剖析",
+    "aliases": [
+      "Release",
+      "DMA",
+      "INT16",
+      "NEON",
+      "CPU选词"
+    ],
+    "stage": "model",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "why": "原版 CLI 1.9.2 的 Application.mk 默认使用 debug。每步要更新输入地址，还要扫描 64402 个有效的 INT16 分数。仅看总耗时不清楚哪一段值得改。",
+    "change": "在独立的 jni/prebuilt 副本上编译 Release，沿用 DMA 分配器和右补齐。诊断库用单调时钟累计纳秒，结束时集中打印。对照入口可启用单遍 NEON，平分保留最小 ID。先在同一进程用两种实现对比，再分别测时间。",
+    "files": {
+      "cli192/tools/build_fast.py": "复制厂商 1.9.2，只替换分支中的 uSDK 执行器。用 APP_OPTIM=release 编译正式库。诊断库插入计时与提交计数。",
+      "cli192/tools/lfm_perf.h": "统计时间总和和次数。runtime 含各子段，compute 包含 uSDK 等待。",
+      "cli192/tools/lfm_argmax.h": "ARM64 8 路 INT16 比较，保留最小索引并处理尾部两项。只用于对照。",
+      "cli192/tools/bench_fast.py": "固定输入、f0 和共享权重。每组一次预热，多组轮流正序和逆序运行。",
+      "cli192/evidence/fast816.json": "保存编译、实测、边界和持续记录的索引及摘要。"
+    },
+    "verify": "按 FAST.md 进行带 --controls 的构建，运行 python3 -B bench_fast.py base debug opt audit neon --rounds 3。正式耗时另取十轮无分段计时的实验。原始日志在 outputs/LFM816-Fast/runs/20261225_181527_070120。",
+    "reason": "保留 Release。初测地址绑定从 307.57 降到 50.97 微秒。直接读取未缓存 DMA 输出时，单遍 NEON 的选词耗时从 438.43 增到 885.22 微秒，因此不在交付包启用该路径。正式 Release 组还使用独立续期入口，不能把组间全部增益归给编译器。",
+    "risk": "原版输出来自 system-uncached。普通内存的微基准不代表完整推理。LFM_CHECK 会重复计算，两次选词总耗时不能当作单次耗时。",
+    "question": "为何减少了一次中间拷贝，实测反而更慢？",
+    "answer": "直接逐向量读取未缓存 DMA 的访问行为不同。这里只确认本机对照结果，尚未用硬件计数器分离每个原因。",
+    "next": "首先压缩图外读取量，比较输出 128 KiB 与只输出少量索引。",
+    "data": [
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "初测 debug",
+        "path": [
+          "diagnostic",
+          "debug"
+        ],
+        "fields": [
+          "offset_us",
+          "append_us",
+          "maskrope_us"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "初测 Release",
+        "path": [
+          "diagnostic",
+          "opt"
+        ],
+        "fields": [
+          "offset_us",
+          "append_us",
+          "maskrope_us",
+          "pick_us"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "直接 NEON 对照",
+        "path": [
+          "diagnostic",
+          "neon"
+        ],
+        "fields": [
+          "pick_us",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "同批共享版",
+        "path": [
+          "stats",
+          "base"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "同批 Release",
+        "path": [
+          "stats",
+          "release"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-008"
+    ],
+    "commit": "5da812e"
+  },
+  {
+    "id": "LFM-010",
+    "title": "让 ShortConv 只读两帧，把词表投影缩到最后有效行",
+    "group": "图与缓存",
+    "aliases": [
+      "ShortConv",
+      "两帧",
+      "one-hot",
+      "KV",
+      "有效行",
+      "cache"
+    ],
+    "stage": "model",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "why": "8 个三抽头 ShortConv 层读历史时只用最后两帧，原图为 16 个端口各留了 1024 个位置。128t 还为所有行生成词表分数，其中只有一行能选出首个 ID。",
+    "change": "在固定 W4A16 图上分别找到两半 B×x 的 Slice、Transpose 和 Reshape。将卷积端口改为 [1,1,2,512] 输入和 [1,1,T,512] 输出，去掉历史窗口切片与转置。只让 12 路注意力缓存使用环形缓冲区。Prefill 在 cos 原始内容之后追加 128 个 INT16，CLI 在 127 减去右补位数的位置写入 32767。用图内 MatMul 选出一行，再做 RMSNorm 和 LM Head。",
+    "files": {
+      "sdk342/scripts/lfm_fast_graph.py": "compact 逐条核实形状和尺度。tail 将选择向量与原始 cos 分开。重读两图并核对 83 组 W4 和 28 对缓存。",
+      "cli192/tools/build_compact.py": "在独立副本修改 llm_executor.cpp、llm_ringbuffer_executor.cpp、llm_runtime.cpp。按实际长度处理一帧、两帧以上及右补位，保留注意力的原有顺序。",
+      "cli192/tools/build_np8_fast.py": "从指定 8.16 静态图重新编译，检查一条 MDLA 步骤与所有端口，成对抽取共享权重。"
+    },
+    "verify": "按 FAST.md 运行 base release raw group 四组，先比较 release 与 raw。raw 仍输出 65536 项 INT16，由 CPU 选词。用 --edges 复核短提示、跨块、满窗和 reset。详见 host/group、host/raw 和 runs/20261225_183956_795143。",
+    "reason": "缓存输入总计从 28 MiB 减到 12 MiB 加 32 KiB。单步偏移绑定由 28 降至 12。raw 的 Prefill 提升明显，Decode 与 Release 接近。紧凑状态主要节省空间和绑定，单独对吞吐贡献很小。",
+    "risk": "地址绑定变少并不免除 CPU 的两帧写回。诊断版新卷积更新约 31 微秒，原 append 指标与新 append 加 conv_append 才可比较。专用入口只支持单请求、右补齐、顺序生成，不提供回滚、完整 logits、预置缓存或并行采样。",
+    "question": "能否始终取第 127 行？",
+    "answer": "不能。右补齐的最后一行可能属于填充区。用当前块的有效长度决定选择位置，短块和整块可共用同一图。",
+    "next": "优先在不改变多步 ID 的前提下，比较独立双缓冲和现有两帧 CPU 更新。必须计算额外绑定成本。",
+    "data": [
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "缓存输入字节",
+        "path": [
+          "cache_bytes"
+        ],
+        "fields": [
+          "old",
+          "new"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "真机调用",
+        "path": [
+          "calls"
+        ],
+        "fields": [
+          "offset_inputs_before",
+          "offset_inputs_after",
+          "prefill_calls",
+          "decode_per_step"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "原 Release",
+        "path": [
+          "stats",
+          "release"
+        ],
+        "fields": [
+          "prefill_tps",
+          "prefill_ms",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "紧凑缓存及有效行",
+        "path": [
+          "stats",
+          "raw"
+        ],
+        "fields": [
+          "prefill_tps",
+          "prefill_ms",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "诊断库逐步微秒",
+        "path": [
+          "profile",
+          "gprof"
+        ],
+        "fields": [
+          "offset_us",
+          "append_us",
+          "conv_append_us"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-002",
+      "LFM-009"
+    ],
+    "commit": "9f884d6"
+  },
+  {
+    "id": "LFM-011",
+    "title": "在同一张 MDLA 图中分组求 ArgMax",
+    "group": "图内选词",
+    "aliases": [
+      "ArgMax",
+      "8192",
+      "64402",
+      "分组",
+      "greedy",
+      "108字节"
+    ],
+    "stage": "model",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "why": "CPU 每步从 65536 个分数读取有效的 64402 个。单次对整个有效词表执行 ArgMax 时，NCC 报 C 维超过 8192。",
+    "change": "先裁掉 1134 个对齐项。将 64402 项按原次序重排成 26 组，每组 2477 项。同时求每组 ArgMax 和 ReduceMax，再在 26 项最大值中选优胜组。输出 27 个 INT32，依次为优胜组号和 26 个组内位置。CPU 读两项，按 组号 × 2477 + 组内位置 还原 ID。保留单次 DLA 计算。",
+    "files": {
+      "sdk342/scripts/lfm_fast_graph.py": "pick 在已有的量化 LM Head 后增加 Slice、Reshape、ArgMax、ReduceMax 和 Concat。--probe 单独导出最小子图。",
+      "cli192/config.fast.yaml": "指定 INT32 结果和对应的共享权重。不要混用旧版入口。",
+      "cli192/tools/build_compact.py": "grouped 用专用输出解码替换首 ID 和后续选词，核对 108 字节、组号和位置范围。",
+      "cli192/tools/lfm_pick_test.cpp": "通过同一 NeuronUsdkExecutor 比较随机输入、尾项、全最小值、平分和填充污染。",
+      "cli192/tools/test_pick.py": "构建测试程序，隔离上传、校验和清理。"
+    },
+    "verify": "先看 host/logs/probe-single.compile 的限制，再看 host/logs/probe-group.compile 和两张完整图。运行 python3 -B test_pick.py。对照 raw 与 group 十轮日志，算法对齐时仍要确认整模和多步行为。",
+    "reason": "512 个样例中 284 个平分，0 个 ID 不同。图内选词令原来 CPU 约 441 微秒的选词降至约 1.16 微秒。raw 到 group 的 Decode 增益约 7.63%。每次 Prefill 和每步 Decode 各一次 compute。",
+    "risk": "仅适合贪心生成。要用 top-k、top-p 或重复惩罚需保留完整词表分数。INT32 是输出索引，原权重和激活仍是 W4A16。分组宽度随模型和编译器限制重新推导。",
+    "question": "为什么先切掉对齐区再求最大值？",
+    "answer": "输出的对齐项可能高于真实分数。先切片可以保证无效 ID 不参与组内或组间比较。",
+    "next": "下一步先看 uSDK compute 内部的层耗时和内存带宽。继续缩小已经只有两个整数读取的 CPU 段收益有限。",
+    "data": [
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "主输出字节",
+        "path": [
+          "scores"
+        ],
+        "fields": [
+          "old_prefill",
+          "old_decode",
+          "new"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "完整分数",
+        "path": [
+          "stats",
+          "raw"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "分组索引",
+        "path": [
+          "stats",
+          "group"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "诊断原库，微秒",
+        "path": [
+          "profile",
+          "opt"
+        ],
+        "fields": [
+          "pick_us",
+          "compute_us"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "诊断优化库，微秒",
+        "path": [
+          "profile",
+          "gprof"
+        ],
+        "fields": [
+          "pick_us",
+          "compute_us"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "子图覆盖",
+        "path": [
+          "checks"
+        ],
+        "fields": [
+          "synthetic",
+          "tied"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-009",
+      "LFM-010"
+    ],
+    "commit": "9f884d6"
+  },
+  {
+    "id": "LFM-012",
+    "title": "核对 1024c 满窗、895 步长文与持续速度",
+    "group": "验收",
+    "aliases": [
+      "1024c",
+      "895步",
+      "TTFT",
+      "持续",
+      "160 token/s"
+    ],
+    "stage": "continuous",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "why": "原版 CLI 允许继续处理到 1024，setTokenIndex 却在已消费数等于 1024 时终止。计时也需排除首 ID 重算和 128t 补位带来的虚高。",
+    "change": "保持真实位置索引小于 1024，只把已消费数的上界改为允许等于 1024。超长输入在调用前终止，空 Decode 显示 0。按有效输入数统计 Prefill，首 ID、首次输出、第一步 Decode、模型加载与切图各自计时。用成对 DLA 和相同的 CLI 库直接启动正式设备包。",
+    "files": {
+      "cli192/tools/build_compact.py": "修正满窗已消费数、零步和短提示吞吐，保留位置嵌入访问上界，记录首 ID 和首次输出。",
+      "cli192/tools/bench_fast.py": "校验每个字节指纹，四组交替运行并记录五题、36 个边界、满窗、48 次持续请求和分段计数。",
+      "cli192/tools/test_release.py": "直接从正式设备包启动 main，验证原始中英文、带模板对话、895 步长文和 1025 拒绝。",
+      "cli192/tools/report_fast.py": "离线检查交付包与实测文件的一致性，复算吞吐、分段计时和生成 ID。",
+      "FAST.md": "给出实际路径、构建、测试、清理及回退步骤。",
+      "cli192/evidence/fast816.json": "给出不同实验的原始编号、清单和统计结果。"
+    },
+    "verify": "在 WSL 管理根运行 python3 -B branches/lfm2.5/cli192/tools/report_fast.py。运行 test_release.py 可单独复测最终设备目录。36 个可对照边界共 1002 个 ID 全部一致。993+31、1023+1 和 1024+0 单独在优化版验证，1025 提前返回 2。",
+    "reason": "同批 10 次平均从 142.18 到 160.61 token/s。连续 48 次共 6144 步达到 159.53 token/s。独立包 895 步与基准对齐。实际 raw 文本 5 组及带模板 1 组均相同。",
+    "risk": "首 ID 从进入请求分词前计到选出 ID，首次输出还经过切图和首次反分词。均不含模型初始化。单次长文速度只供参考。无模板时仍有重复，既有算术和中文错误未修复。约 41 秒测试不能代表长时间热稳定性。",
+    "question": "为何长文只比到 895 步？",
+    "answer": "原版 128 加 896 正好达到曾触发中止的 1024。取双方共同安全的 895 步比较，再对新入口单测窗口末端。",
+    "next": "优先补充不同语种的准确率数据和长时温度记录。若扩展到其他 LFM 规格，先重新确定层序和有效词表。",
+    "data": [
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "同批共享基线",
+        "path": [
+          "stats",
+          "base"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps",
+          "switch_ms"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "正式包",
+        "path": [
+          "stats",
+          "group"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps",
+          "init_ms",
+          "first_id_ms",
+          "first_output_ms",
+          "first_step_ms",
+          "switch_ms"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "稳定性",
+        "path": [
+          "series"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "decode_tps",
+          "first_12",
+          "last_12"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "长文",
+        "path": [
+          "release",
+          "fast"
+        ],
+        "fields": [
+          "steps",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "cli192/evidence/fast816.json",
+        "label": "边界",
+        "path": [
+          "checks"
+        ],
+        "fields": [
+          "edge_cases",
+          "edge_ids",
+          "matched_long_ids",
+          "rejected_1025"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-008",
+      "LFM-011"
+    ],
+    "commit": "5da812e"
+  }
+]

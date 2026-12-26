@@ -1,0 +1,2263 @@
+{
+  "schema": 1,
+  "model": "lfm2.5",
+  "platform": "Titan 1 · MT8792 / mt6897 · NP8 · LLM SDK 3.4.2 · CLI 1.9.2",
+  "entries": [
+    {
+      "id": "LFM-001",
+      "title": "从 3.4.2 发行 wheel 添加四个模型文件",
+      "aliases": [
+        "LFM2.5",
+        "lfm2.5",
+        "lfm2",
+        "230M",
+        "注册"
+      ],
+      "group": "LFM2.5 适配",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/10-lfm.json",
+      "lesson": "experiments/lessons/LFM-001.md",
+      "metrics": [
+        {
+          "label": "模型与导出约束",
+          "values": {
+            "layers": 14,
+            "hidden": 1024,
+            "conv": 8,
+            "context": 1024
+          },
+          "source": "experiments/evidence/checks.json"
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/models/llm/configuration_lfm25.py": "解析 LFM 配置，记录 ShortConv 与 GQA 层序、词表及映射。",
+        "sdk342/mtk_llm_sdk/models/llm/modeling_lfm25.py": "实现 ShortConv、GQA、Chunk 和 Tail。",
+        "changes/sdk342/mtk_llm_sdk/utils/const.py.json": "注册 SDK 模型类型 lfm2.5。",
+        "changes/sdk342/mtk_llm_sdk/utils/utils.py.json": "解析 Lfm25Config、Lfm25ModelChunk、Lfm25Tail。",
+        "sdk342/scripts/lfm25_eval.json": "将原始 lfm2 配置转换成 SDK 所需类型，保留结构参数。"
+      },
+      "reason": "独立分支可重放四文件模型接入。PTQ 与 CLI 改动另记。",
+      "risk": "此证据只覆盖 LFM2.5-230M，不表示该分支支持 Qwen 或其他尺寸。",
+      "next": "先跑逐层 ShortConv，再进行量化和端口布置。",
+      "commit": "022f297",
+      "related": [
+        "LFM-002",
+        "LFM-003"
+      ]
+    },
+    {
+      "id": "LFM-002",
+      "title": "用直接卷积对照 ShortConv 的缓存",
+      "aliases": [
+        "ShortConv",
+        "causal",
+        "conv",
+        "cache",
+        "FP32"
+      ],
+      "group": "LFM2.5 适配",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/10-lfm.json",
+      "lesson": "experiments/lessons/LFM-002.md",
+      "metrics": [
+        {
+          "label": "8 层汇总",
+          "values": {
+            "conv": 8,
+            "max_relative_l2": 1.9906451598217245e-07
+          },
+          "source": "experiments/evidence/checks.json"
+        },
+        {
+          "label": "逐层样本",
+          "values": {
+            "layer": 0,
+            "relative_l2": 1.937460041290251e-07,
+            "cosine": 0.9999997019767761
+          },
+          "source": "experiments/evidence/checks.json",
+          "path": [
+            "tests",
+            0
+          ]
+        },
+        {
+          "label": "逐层样本",
+          "values": {
+            "layer": 11,
+            "relative_l2": 1.9906451598217245e-07,
+            "cosine": 0.9999998211860657
+          },
+          "source": "experiments/evidence/checks.json",
+          "path": [
+            "tests",
+            6
+          ]
+        },
+        {
+          "label": "逐层样本",
+          "values": {
+            "layer": 13,
+            "relative_l2": 1.933316156055298e-07,
+            "cosine": 0.9999997615814209
+          },
+          "source": "experiments/evidence/checks.json",
+          "path": [
+            "tests",
+            7
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/mtk_llm_sdk/models/llm/modeling_lfm25.py": "将卷积历史映射到两组 8×64 的缓存接口。",
+        "sdk342/scripts/check.py": "真实权重下比较整段直接卷积与分步缓存。",
+        "evidence/shortconv.tsv": "保留每层最大相对 L2 和余弦。"
+      },
+      "reason": "归档的八层最大相对 L2 约 1.99×10⁻⁷。",
+      "risk": "主机 FP32 只证明该布局和历史逻辑，无法代替端侧 INT16 测试。",
+      "next": "增加短首块与复位，随后核对真实 DLA 的端口和量化尺度。",
+      "commit": "e2fbec9",
+      "precision": "主机 FP32"
+    },
+    {
+      "id": "LFM-003",
+      "title": "让 W4A16 的 128t 与 1t 接口对齐",
+      "aliases": [
+        "PTQ",
+        "W4A16",
+        "shape",
+        "128t",
+        "1t",
+        "NP8"
+      ],
+      "group": "LFM2.5 适配",
+      "stage": "compile",
+      "decision": "use",
+      "record": "experiments/records/10-lfm.json",
+      "lesson": "experiments/lessons/LFM-003.md",
+      "metrics": [
+        {
+          "label": "历史发布包",
+          "values": {
+            "package_files": 20,
+            "prefill_bytes": 118159868,
+            "decode_bytes": 118254623
+          },
+          "source": "experiments/evidence/checks.json"
+        }
+      ],
+      "files": {
+        "changes/sdk342/mtk_llm_sdk/ptq.py.json": "处理量化样本与短缓存补齐。",
+        "changes/sdk342/mtk_llm_sdk/shape_fixer.py.json": "固定 prefill/decode 形状和类型。",
+        "changes/sdk342/mtk_llm_sdk/utils/quantized_model_utils.py.json": "统一卷积缓存的量化参数。",
+        "sdk342/scripts/w4a16.json": "保存权重与激活精度。",
+        "sdk342/scripts/compile.sh": "保留 NP8 命令，历史路径需按 README 绑定。",
+        "evidence/SHA256SUMS.txt": "按发布包复核 DLA 与同包文件。"
+      },
+      "reason": "当前归档的两个 NP8 W4A16 图通过清单校验并用于 CLI 回归。",
+      "risk": "本轮没有重跑 PTQ。历史编译脚本含旧路径，不能把复核写成新编译。",
+      "next": "权重或校准变化时生成新包，不复用旧包的板测结果。",
+      "commit": "e2fbec9"
+    },
+    {
+      "id": "LFM-004",
+      "title": "用发行版 CLI main 与 DMA 运行时加载",
+      "aliases": [
+        "CLI192",
+        "DMA",
+        "right-padding",
+        "main"
+      ],
+      "group": "LFM2.5 适配",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/10-lfm.json",
+      "lesson": "experiments/lessons/LFM-004.md",
+      "metrics": [
+        {
+          "label": "Titan 1 重建库记录",
+          "values": {
+            "purpose": "runtime smoke",
+            "board": "Titan 1 / mt6897",
+            "cli": "1.9.2",
+            "backend": "NP8 W4A16",
+            "library": "18d94038825d1741b753ea859c8dba6a8bd3ba48daa302160cd0d07e0aaf28e9"
+          },
+          "source": "cli192/evidence/titan1.json"
+        },
+        {
+          "label": "样例首条",
+          "values": {
+            "index": 1,
+            "prompt": 6,
+            "output": "Paris."
+          },
+          "source": "cli192/evidence/titan1.json",
+          "path": [
+            "rows",
+            0
+          ]
+        }
+      ],
+      "files": {
+        "changes/cli192/jni/prebuilt/src/executor/neuron_usdk_executor.cpp.json": "把申请器切到 CLI 的 DmaBufferAllocator。",
+        "cli192/config.yaml": "NP8 适配器、128t、1t、1024c、INT16 cache 和 split mask。",
+        "cli192/tools/build_usdk.sh": "在隔离环境启用 uSDK 与禁用左补位。",
+        "cli192/tools/board_np8.py": "核对发行 main、重链接库和模型包，再复制到独立目录。"
+      },
+      "reason": "已在 Titan 1 独立目录使用重建库跑完五组回归。",
+      "risk": "短例没有完整的 128+32 和持续运行协议，不能提供可比较的稳态速度。",
+      "next": "若要发布速度结果，另建同温交错的持续运行基准。",
+      "commit": "225c272",
+      "related": [
+        "LFM-005"
+      ]
+    },
+    {
+      "id": "LFM-005",
+      "title": "逐 ID 回归，保留模型自己的错答",
+      "aliases": [
+        "5例",
+        "smoke",
+        "逐ID",
+        "known",
+        "issues"
+      ],
+      "group": "LFM2.5 适配",
+      "stage": "replay",
+      "decision": "baseline",
+      "record": "experiments/records/10-lfm.json",
+      "lesson": "experiments/lessons/LFM-005.md",
+      "metrics": [
+        {
+          "label": "样例 1",
+          "values": {
+            "index": 1,
+            "prompt": 6,
+            "output": "Paris."
+          },
+          "source": "cli192/evidence/titan1.json",
+          "path": [
+            "rows",
+            0
+          ]
+        },
+        {
+          "label": "样例 2",
+          "values": {
+            "index": 2,
+            "prompt": 17,
+            "output": "我是AI代码的创作者。"
+          },
+          "source": "cli192/evidence/titan1.json",
+          "path": [
+            "rows",
+            1
+          ]
+        },
+        {
+          "label": "样例 3",
+          "values": {
+            "index": 3,
+            "prompt": 22,
+            "output": "The answer is 2.\n\nExplanation:\n1. Identify the operation: 2 + 2.\n2. Perform the operation: 2 +"
+          },
+          "source": "cli192/evidence/titan1.json",
+          "path": [
+            "rows",
+            2
+          ]
+        },
+        {
+          "label": "样例 4",
+          "values": {
+            "index": 4,
+            "prompt": 17,
+            "output": "法国的首都是美国。"
+          },
+          "source": "cli192/evidence/titan1.json",
+          "path": [
+            "rows",
+            3
+          ]
+        },
+        {
+          "label": "样例 5",
+          "values": {
+            "index": 5,
+            "prompt": 16,
+            "output": "The capital of Japan is Tokyo."
+          },
+          "source": "cli192/evidence/titan1.json",
+          "path": [
+            "rows",
+            4
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/board_np8.py": "对固定输入使用 --one-prompt-per-line --read-tokens，并保留原始日志。",
+        "cli192/evidence/titan1.json": "保存五组生成 ID、输出与本次运行库/包指纹。",
+        "sdk342/scripts/check_prompt.py": "历史固定输入的准备方式。"
+      },
+      "reason": "五条 ID 一致。英文巴黎和东京正确，2+2 输出 2，中文法国首都答美国。",
+      "risk": "这属于运行时回归，不能当任务质量验收。",
+      "next": "增加独立语言和任务的语义评估，发布时同时报告行为回归和质量。",
+      "commit": "7a8cdf5",
+      "related": [
+        "LFM-004"
+      ]
+    },
+    {
+      "id": "LFM-006",
+      "title": "让 LFM2.5 在 8.16.0 上定形并复测生成分叉",
+      "aliases": [
+        "8.16.0",
+        "Converter",
+        "shape_fixer",
+        "np_compat",
+        "SiLU",
+        "W4A16"
+      ],
+      "group": "转换器迁移",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/70-converter816.json",
+      "lesson": "experiments/lessons/LFM-006.md",
+      "metrics": [
+        {
+          "label": "同条件转换",
+          "values": {
+            "quant_metadata_equal": 15,
+            "w4_codes_equal": 83,
+            "w4_scales_equal": 83,
+            "cache_pairs": 28
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": []
+        },
+        {
+          "label": "真机五题和测速文本",
+          "values": {
+            "cases_same": 4,
+            "cases_total": 5,
+            "math_first_difference": 8,
+            "benchmark_first_difference": 11
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": []
+        },
+        {
+          "label": "8.13 同条件重建",
+          "values": {
+            "prefill_tps": 2764.417626,
+            "decode_tps": 95.9767,
+            "prefill_ms": 46.3027,
+            "decode_ms_est": 333.414256,
+            "switch_ms": 98.907
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "old_text"
+          ]
+        },
+        {
+          "label": "8.16 正式包",
+          "values": {
+            "prefill_tps": 2800.801729,
+            "decode_tps": 97.7845,
+            "prefill_ms": 45.7012,
+            "decode_ms_est": 327.250229,
+            "switch_ms": 97.5972
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "text"
+          ]
+        },
+        {
+          "label": "主机长文交叉回放，缓存序号从零开始",
+          "values": {
+            "forced_history": 10,
+            "first_changed_cache": 2,
+            "different_cache_pairs": 26
+          },
+          "source": "experiments/evidence/converter816.json",
+          "path": [
+            "host_cross",
+            "long"
+          ]
+        }
+      ],
+      "files": {
+        "changes/sdk342/mtk_llm_sdk/shape_fixer.py.json": "核实版本、NP8 和量化元数据，限制新增放行范围。保留旧版对照。",
+        "sdk342/scripts/env.sh": "使用统一 venv、模型和 NP8 路径，单独设置工作目录。",
+        "sdk342/scripts/patch.py": "按发行 wheel 和分支组装 release-overlay，消除对旧 venv 中已修改文件的依赖。",
+        "sdk342/scripts/fix_shape.py": "旧重建入口改为调用同一套组装逻辑，避免重新写回旧版判断。",
+        "sdk342/scripts/ptq.sh": "串联 W4A16、十批校准数据、128t/1t 定形与两次 NCC。",
+        "cli192/tools/package_np8.sh": "用已测 8.16 包重核运行库，写入新的复核目录。",
+        "cli192/tools/board_np8.py": "校验 8.16 的设备包指纹并独立记录 1.9.2 五题结果。",
+        "environment/versions.txt": "记录本分支默认版本。",
+        "environment/sdk342-freeze.txt": "保存 Python 3.10 实际依赖及三个本地 MTK wheel 的路径。",
+        "environment/verified-tools.txt": "登记独立环境、工具和转换器 wheel 的 SHA-256。",
+        "experiments/evidence/converter816.json": "锁定已实测的 CLI、运行库、DLA 清单和对照结果。"
+      },
+      "reason": "采用 8.16.0。同条件重建时 83 组 W4 权重编码和量化参数一致，28 路缓存的尺度和零点一致。五题中四题生成 ID 完全一致。算术题从第 8 个生成 ID 分叉，两版均将 2+2 答成 2。",
+      "risk": "与早期归档包比较只有 3/5 的序列一致。128t 测速文本在第 11 个 ID 分叉。中文法国首都仍答错。加载和切图时间不计入 Decode 吞吐。",
+      "next": "固定首层输入，比较首个 ShortConv 的门控、SiLU 和 MLP 前后，提取板端 128t 末行与缓存，进一步隔离首个数值差异。",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-003",
+        "LFM-005"
+      ]
+    },
+    {
+      "id": "LFM-007",
+      "title": "把权重共享和 CPU 亲和性分开测",
+      "aliases": [
+        "extract-shared",
+        "taskset",
+        "f0",
+        "双实例",
+        "140 token/s"
+      ],
+      "group": "CLI 部署",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/80-shared-window.json",
+      "lesson": "experiments/lessons/LFM-007.md",
+      "metrics": [
+        {
+          "label": "默认调度 / 独占",
+          "values": {
+            "n": 10,
+            "prefill_tps": 4037.5899625513534,
+            "decode_tps": 100.02549405823135,
+            "switch_ms": 91.54675
+          },
+          "source": "experiments/evidence/shared-window.json",
+          "path": [
+            "auto",
+            "A"
+          ]
+        },
+        {
+          "label": "默认调度 / 共享",
+          "values": {
+            "n": 10,
+            "prefill_tps": 4079.011731938821,
+            "decode_tps": 115.0327665267027,
+            "switch_ms": 21.445710000000002
+          },
+          "source": "experiments/evidence/shared-window.json",
+          "path": [
+            "auto",
+            "B"
+          ]
+        },
+        {
+          "label": "性能核 / 独占",
+          "values": {
+            "n": 10,
+            "prefill_tps": 4022.0673237509673,
+            "decode_tps": 140.5648712051075,
+            "switch_ms": 84.36677
+          },
+          "source": "experiments/evidence/shared-window.json",
+          "path": [
+            "big",
+            "A"
+          ]
+        },
+        {
+          "label": "性能核 / 共享",
+          "values": {
+            "n": 10,
+            "prefill_tps": 4070.1813742776617,
+            "decode_tps": 142.54109698849726,
+            "switch_ms": 8.416824
+          },
+          "source": "experiments/evidence/shared-window.json",
+          "path": [
+            "big",
+            "B"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/config.shared.yaml": "设置 sharedWeightsPaths 和 useLmHeadSharedWeights，保留原版配置。",
+        "cli192/tools/shared_np8.py": "检查输入包、配置和提取结果。对比 33 个常规输入、29 个输出及新增的索引 33。",
+        "cli192/evidence/shared816.json": "记录配对后两张 DLA、共享权重和设备包 SHA-256。",
+        "cli192/tools/story128.ids": "固定与原长测相同的 128 个输入 ID。",
+        "cli192/tools/bench_shared.py": "新建 ADB 临时目录，核对哈希、CPU 掩码和所有生成 ID，结束时删除该目录。",
+        "cli192/tools/report_shared.py": "逐份复算原始日志，按总有效 token 除以总阶段时间汇总，把第一个 ID 归入 Prefill。",
+        "experiments/evidence/shared-window.json": "由 outputs/LFM816-Shared/runs 下各次原始日志重新计算的证据。"
+      },
+      "reason": "两图静态工件合计从 236394903 降至 118796779 字节。固定性能核后，切入 Decode 从 84.37 降至 8.42 ms，稳态吞吐从 140.56 到 142.54 token/s。十对长文及五道短题的 ID 一致。",
+      "risk": "f0 在 Titan 1 对应 CPU 4 至 7。其他设备先核对 cpu_capacity。不同 Converter 生成的 ID 可能不同。共享包和原包严禁混搭。",
+      "next": "保持相同输入、亲和性和共享权重，观察单进程运行超过 30 秒的表现。",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-006"
+      ]
+    },
+    {
+      "id": "LFM-008",
+      "title": "连续请求时按 25 秒续期 PowerHAL",
+      "aliases": [
+        "PowerHAL",
+        "30 秒降速",
+        "续期",
+        "main_window"
+      ],
+      "group": "持续运行",
+      "stage": "continuous",
+      "decision": "use",
+      "record": "experiments/records/80-shared-window.json",
+      "lesson": "experiments/lessons/LFM-008.md",
+      "metrics": [
+        {
+          "label": "原版 main",
+          "values": {
+            "requests": 48,
+            "steps": 6144,
+            "prefill_tps": 3639.448206576597,
+            "decode_tps": 98.58730047401549,
+            "first_12": 141.20074903997852,
+            "last_12": 62.659283952685136,
+            "powerhal_enable": 1,
+            "powerhal_free": 1
+          },
+          "source": "experiments/evidence/shared-window.json",
+          "path": [
+            "stock"
+          ]
+        },
+        {
+          "label": "续期 main_window",
+          "values": {
+            "requests": 48,
+            "steps": 6144,
+            "prefill_tps": 4116.586500209347,
+            "decode_tps": 141.88619129325608,
+            "first_12": 142.18088399423067,
+            "last_12": 141.315607442573,
+            "powerhal_enable": 2,
+            "powerhal_free": 2
+          },
+          "source": "experiments/evidence/shared-window.json",
+          "path": [
+            "renew"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/build_window.py": "核实厂商源码指纹，临时组装入口，输出锁句柄、申请时间和释放回调。退出构建即删除临时编译目录。",
+        "cli192/tools/bench_shared.py": "--sustained 将 48 个请求交给同一 CLI 进程。--window 1 开启续期。",
+        "cli192/tools/report_shared.py": "series 分别计算每 12 个请求的 Decode 和首尾区间。",
+        "experiments/evidence/shared-window.json": "保存两次 6144 步的吞吐与原始日志哈希。"
+      },
+      "reason": "原版最后 12 次只有 62.66 token/s。续期后最后 12 次达到 141.32 token/s，所有 48 次的生成 ID 一致。",
+      "risk": "日志记录两次申请和两次释放调用，最后一条释放回调为 ok=0。未确认厂商返回值语义。测试覆盖约 46 秒，不保证任意长时间都能保持该速度。",
+      "next": "保留续期窗口，测量选词、缓存绑定和 uSDK 提交等待，再决定哪些计算移到 MDLA。",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-007"
+      ]
+    },
+    {
+      "id": "LFM-009",
+      "title": "先量出每步 CPU 的耗时，再比较 Release 和 NEON",
+      "aliases": [
+        "Release",
+        "DMA",
+        "INT16",
+        "NEON",
+        "CPU选词"
+      ],
+      "group": "运行时剖析",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/90-fast816.json",
+      "lesson": "experiments/lessons/LFM-009.md",
+      "metrics": [
+        {
+          "label": "初测 debug",
+          "values": {
+            "offset_us": 307.5741015625,
+            "append_us": 36.055679687499996,
+            "maskrope_us": 13.523458333333334
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "diagnostic",
+            "debug"
+          ]
+        },
+        {
+          "label": "初测 Release",
+          "values": {
+            "offset_us": 50.96854947916667,
+            "append_us": 20.117359375,
+            "maskrope_us": 2.6951119791666667,
+            "pick_us": 438.4334895833333
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "diagnostic",
+            "opt"
+          ]
+        },
+        {
+          "label": "直接 NEON 对照",
+          "values": {
+            "pick_us": 885.2185520833333,
+            "decode_tps": 140.10299410929326
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "diagnostic",
+            "neon"
+          ]
+        },
+        {
+          "label": "同批共享版",
+          "values": {
+            "prefill_tps": 4027.014978293445,
+            "decode_tps": 142.17553356157083
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "base"
+          ]
+        },
+        {
+          "label": "同批 Release",
+          "values": {
+            "prefill_tps": 4034.5241798805214,
+            "decode_tps": 148.77199652381228
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "release"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/build_fast.py": "复制厂商 1.9.2，只替换分支中的 uSDK 执行器。用 APP_OPTIM=release 编译正式库。诊断库插入计时与提交计数。",
+        "cli192/tools/lfm_perf.h": "统计时间总和和次数。runtime 含各子段，compute 包含 uSDK 等待。",
+        "cli192/tools/lfm_argmax.h": "ARM64 8 路 INT16 比较，保留最小索引并处理尾部两项。只用于对照。",
+        "cli192/tools/bench_fast.py": "固定输入、f0 和共享权重。每组一次预热，多组轮流正序和逆序运行。",
+        "cli192/evidence/fast816.json": "保存编译、实测、边界和持续记录的索引及摘要。"
+      },
+      "reason": "保留 Release。初测地址绑定从 307.57 降到 50.97 微秒。直接读取未缓存 DMA 输出时，单遍 NEON 的选词耗时从 438.43 增到 885.22 微秒，因此不在交付包启用该路径。正式 Release 组还使用独立续期入口，不能把组间全部增益归给编译器。",
+      "risk": "原版输出来自 system-uncached。普通内存的微基准不代表完整推理。LFM_CHECK 会重复计算，两次选词总耗时不能当作单次耗时。",
+      "next": "首先压缩图外读取量，比较输出 128 KiB 与只输出少量索引。",
+      "commit": "5da812e",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-008"
+      ]
+    },
+    {
+      "id": "LFM-010",
+      "title": "让 ShortConv 只读两帧，把词表投影缩到最后有效行",
+      "aliases": [
+        "ShortConv",
+        "两帧",
+        "one-hot",
+        "KV",
+        "有效行",
+        "cache"
+      ],
+      "group": "图与缓存",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/90-fast816.json",
+      "lesson": "experiments/lessons/LFM-010.md",
+      "metrics": [
+        {
+          "label": "缓存输入字节",
+          "values": {
+            "old": 29360128,
+            "new": 12615680
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "cache_bytes"
+          ]
+        },
+        {
+          "label": "真机调用",
+          "values": {
+            "offset_inputs_before": 28,
+            "offset_inputs_after": 12,
+            "prefill_calls": 1,
+            "decode_per_step": 1
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "calls"
+          ]
+        },
+        {
+          "label": "原 Release",
+          "values": {
+            "prefill_tps": 4034.5241798805214,
+            "prefill_ms": 31.72617,
+            "decode_tps": 148.77199652381228
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "release"
+          ]
+        },
+        {
+          "label": "紧凑缓存及有效行",
+          "values": {
+            "prefill_tps": 4591.06356650317,
+            "prefill_ms": 27.88025,
+            "decode_tps": 149.219141432761
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "raw"
+          ]
+        },
+        {
+          "label": "诊断库逐步微秒",
+          "values": {
+            "offset_us": 32.7184,
+            "append_us": 8.70266875,
+            "conv_append_us": 31.2856640625
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "profile",
+            "gprof"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/scripts/lfm_fast_graph.py": "compact 逐条核实形状和尺度。tail 将选择向量与原始 cos 分开。重读两图并核对 83 组 W4 和 28 对缓存。",
+        "cli192/tools/build_compact.py": "在独立副本修改 llm_executor.cpp、llm_ringbuffer_executor.cpp、llm_runtime.cpp。按实际长度处理一帧、两帧以上及右补位，保留注意力的原有顺序。",
+        "cli192/tools/build_np8_fast.py": "从指定 8.16 静态图重新编译，检查一条 MDLA 步骤与所有端口，成对抽取共享权重。"
+      },
+      "reason": "缓存输入总计从 28 MiB 减到 12 MiB 加 32 KiB。单步偏移绑定由 28 降至 12。raw 的 Prefill 提升明显，Decode 与 Release 接近。紧凑状态主要节省空间和绑定，单独对吞吐贡献很小。",
+      "risk": "地址绑定变少并不免除 CPU 的两帧写回。诊断版新卷积更新约 31 微秒，原 append 指标与新 append 加 conv_append 才可比较。专用入口只支持单请求、右补齐、顺序生成，不提供回滚、完整 logits、预置缓存或并行采样。",
+      "next": "优先在不改变多步 ID 的前提下，比较独立双缓冲和现有两帧 CPU 更新。必须计算额外绑定成本。",
+      "commit": "9f884d6",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-002",
+        "LFM-009"
+      ]
+    },
+    {
+      "id": "LFM-011",
+      "title": "在同一张 MDLA 图中分组求 ArgMax",
+      "aliases": [
+        "ArgMax",
+        "8192",
+        "64402",
+        "分组",
+        "greedy",
+        "108字节"
+      ],
+      "group": "图内选词",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/90-fast816.json",
+      "lesson": "experiments/lessons/LFM-011.md",
+      "metrics": [
+        {
+          "label": "主输出字节",
+          "values": {
+            "old_prefill": 16777216,
+            "old_decode": 131072,
+            "new": 108
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "scores"
+          ]
+        },
+        {
+          "label": "完整分数",
+          "values": {
+            "prefill_tps": 4591.06356650317,
+            "decode_tps": 149.219141432761
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "raw"
+          ]
+        },
+        {
+          "label": "分组索引",
+          "values": {
+            "prefill_tps": 4556.094060561881,
+            "decode_tps": 160.61077958151046
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "group"
+          ]
+        },
+        {
+          "label": "诊断原库，微秒",
+          "values": {
+            "pick_us": 440.59025,
+            "compute_us": 6073.3827
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "profile",
+            "opt"
+          ]
+        },
+        {
+          "label": "诊断优化库，微秒",
+          "values": {
+            "pick_us": 1.1588625,
+            "compute_us": 5999.2562359375
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "profile",
+            "gprof"
+          ]
+        },
+        {
+          "label": "子图覆盖",
+          "values": {
+            "synthetic": 512,
+            "tied": 284
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "checks"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/scripts/lfm_fast_graph.py": "pick 在已有的量化 LM Head 后增加 Slice、Reshape、ArgMax、ReduceMax 和 Concat。--probe 单独导出最小子图。",
+        "cli192/config.fast.yaml": "指定 INT32 结果和对应的共享权重。不要混用旧版入口。",
+        "cli192/tools/build_compact.py": "grouped 用专用输出解码替换首 ID 和后续选词，核对 108 字节、组号和位置范围。",
+        "cli192/tools/lfm_pick_test.cpp": "通过同一 NeuronUsdkExecutor 比较随机输入、尾项、全最小值、平分和填充污染。",
+        "cli192/tools/test_pick.py": "构建测试程序，隔离上传、校验和清理。"
+      },
+      "reason": "512 个样例中 284 个平分，0 个 ID 不同。图内选词令原来 CPU 约 441 微秒的选词降至约 1.16 微秒。raw 到 group 的 Decode 增益约 7.63%。每次 Prefill 和每步 Decode 各一次 compute。",
+      "risk": "仅适合贪心生成。要用 top-k、top-p 或重复惩罚需保留完整词表分数。INT32 是输出索引，原权重和激活仍是 W4A16。分组宽度随模型和编译器限制重新推导。",
+      "next": "下一步先看 uSDK compute 内部的层耗时和内存带宽。继续缩小已经只有两个整数读取的 CPU 段收益有限。",
+      "commit": "9f884d6",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-009",
+        "LFM-010"
+      ]
+    },
+    {
+      "id": "LFM-012",
+      "title": "核对 1024c 满窗、895 步长文与持续速度",
+      "aliases": [
+        "1024c",
+        "895步",
+        "TTFT",
+        "持续",
+        "160 token/s"
+      ],
+      "group": "验收",
+      "stage": "continuous",
+      "decision": "use",
+      "record": "experiments/records/90-fast816.json",
+      "lesson": "experiments/lessons/LFM-012.md",
+      "metrics": [
+        {
+          "label": "同批共享基线",
+          "values": {
+            "prefill_tps": 4027.014978293445,
+            "decode_tps": 142.17553356157083,
+            "switch_ms": 9.219356
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "base"
+          ]
+        },
+        {
+          "label": "正式包",
+          "values": {
+            "prefill_tps": 4556.094060561881,
+            "decode_tps": 160.61077958151046,
+            "init_ms": 101.97743,
+            "first_id_ms": 28.619699999999998,
+            "first_output_ms": 35.8628,
+            "first_step_ms": 6.0569154,
+            "switch_ms": 7.130114
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "stats",
+            "group"
+          ]
+        },
+        {
+          "label": "稳定性",
+          "values": {
+            "requests": 48,
+            "steps": 6144,
+            "decode_tps": 159.5330557127478,
+            "first_12": 158.99721215791328,
+            "last_12": 161.0722943260688
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "series"
+          ]
+        },
+        {
+          "label": "长文",
+          "values": {
+            "steps": 895,
+            "decode_tps": 161.277
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "release",
+            "fast"
+          ]
+        },
+        {
+          "label": "边界",
+          "values": {
+            "edge_cases": 36,
+            "edge_ids": 1002,
+            "matched_long_ids": 896,
+            "rejected_1025": true
+          },
+          "source": "cli192/evidence/fast816.json",
+          "path": [
+            "checks"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/build_compact.py": "修正满窗已消费数、零步和短提示吞吐，保留位置嵌入访问上界，记录首 ID 和首次输出。",
+        "cli192/tools/bench_fast.py": "校验每个字节指纹，四组交替运行并记录五题、36 个边界、满窗、48 次持续请求和分段计数。",
+        "cli192/tools/test_release.py": "直接从正式设备包启动 main，验证原始中英文、带模板对话、895 步长文和 1025 拒绝。",
+        "cli192/tools/report_fast.py": "离线检查交付包与实测文件的一致性，复算吞吐、分段计时和生成 ID。",
+        "FAST.md": "给出实际路径、构建、测试、清理及回退步骤。",
+        "cli192/evidence/fast816.json": "给出不同实验的原始编号、清单和统计结果。"
+      },
+      "reason": "同批 10 次平均从 142.18 到 160.61 token/s。连续 48 次共 6144 步达到 159.53 token/s。独立包 895 步与基准对齐。实际 raw 文本 5 组及带模板 1 组均相同。",
+      "risk": "首 ID 从进入请求分词前计到选出 ID，首次输出还经过切图和首次反分词。均不含模型初始化。单次长文速度只供参考。无模板时仍有重复，既有算术和中文错误未修复。约 41 秒测试不能代表长时间热稳定性。",
+      "next": "优先补充不同语种的准确率数据和长时温度记录。若扩展到其他 LFM 规格，先重新确定层序和有效词表。",
+      "commit": "5da812e",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-008",
+        "LFM-011"
+      ]
+    },
+    {
+      "id": "LFM-013",
+      "title": "统一选择设备包，逐轮验收并回收工作副本",
+      "aliases": [
+        "统一验收",
+        "自动归档",
+        "受控清理",
+        "计时漏检",
+        "L0/L1/L2/L3"
+      ],
+      "group": "实验管理",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/95-retro816.json",
+      "lesson": "experiments/lessons/LFM-013.md",
+      "metrics": [
+        {
+          "label": "一次完整重建与统一验收",
+          "values": {
+            "offline_variants": "base, shared, fast, stream, short",
+            "rebuild_runs": 6,
+            "disposed_bytes": 2198921216,
+            "rebuilt_package_sha256": "d55e8ac2bbf4782d9f6288cef685e8870efe73c363af9ccace2ac71dccc2fa75",
+            "short_live_package_sha256": "abb9abcc44d0ca545feca54c1d6df0d366ced4e7cf8e60ee12fc535d90f774a2"
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "acceptance"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/lfm_metrics.py": "detail 校验必需计时和真实解码步数。aggregate 复查所有正式轮的计时字段集合。",
+        "cli192/tools/bench_fast.py": "正式测量和诊断组调用共用校验。",
+        "cli192/tools/report_fast.py": "从原始记录重新计算每轮聚合，避免信任已有 CSV。",
+        "cli192/tools/test_metrics.py": "覆盖缺行、重复、步数异常和整列漏检。",
+        "cli192/tools/fast_job.py": "重建新设备包，保存编译、回归、发布指纹和回收结果。",
+        "FAST.md": "管理根入口、重现命令和证据范围。管理脚本由 main 分支维护。",
+        "cli192/tools/context512.py": "让定形和图变换在当前 WSL 任务目录运行。SDK 额外生成的日志收入归档。"
+      },
+      "reason": "五种登记包通过离线检查。隔离重建、真机回归和回放完成后，当前任务副本回收 2,198,921,216 字节。原 fast 成品仍可用。",
+      "risk": "L3 离线是复算。失败现场默认保留，调查完成后才按编号显式清理。重编译可能改变包哈希，不能沿用别的包的真机结论。",
+      "next": "将每轮的设备温度、PowerHAL 申请和回调事件归入同一实验，便于解释长测波动。",
+      "commit": "4d755b3",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-009",
+        "LFM-012"
+      ]
+    },
+    {
+      "id": "LFM-014",
+      "title": "把首段输出提前，并按常驻执行对象保存绑定",
+      "aliases": [
+        "stream",
+        "首段",
+        "切图",
+        "常驻",
+        "ShortConv",
+        "16 KiB"
+      ],
+      "group": "CLI 流式",
+      "stage": "continuous",
+      "decision": "use",
+      "record": "experiments/records/95-retro816.json",
+      "lesson": "experiments/lessons/LFM-014.md",
+      "metrics": [
+        {
+          "label": "1024c 基准十二轮",
+          "values": {
+            "steps": 1536,
+            "first_output_ms": 35.580416666666665,
+            "switch_ms": 7.057974166666667,
+            "decode_tps": 159.5592348723263
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream",
+            "timing",
+            "fast"
+          ]
+        },
+        {
+          "label": "1024c 流式十二轮",
+          "values": {
+            "steps": 1536,
+            "first_output_ms": 28.53633333333333,
+            "switch_ms": 3.75766025,
+            "decode_tps": 158.1253878301765
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream",
+            "timing",
+            "shadow"
+          ]
+        },
+        {
+          "label": "1024c 连续请求基准",
+          "values": {
+            "requests": 96,
+            "steps": 12288,
+            "switch_ms": 3.15296,
+            "back_ms": 3.0200933333333335,
+            "decode_tps": 158.45334692430325
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream",
+            "sustained",
+            "fast"
+          ]
+        },
+        {
+          "label": "1024c 连续请求流式",
+          "values": {
+            "requests": 96,
+            "steps": 12288,
+            "switch_ms": 0.19508815625,
+            "back_ms": 0.22552956842105262,
+            "decode_tps": 157.17624592963946
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream",
+            "sustained",
+            "shadow"
+          ]
+        },
+        {
+          "label": "诊断：仅直接调度",
+          "values": {
+            "conv_append_us": 33.7411203125,
+            "compute_us": 6130.415506249999,
+            "offset_us": 36.65563125
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream",
+            "profile",
+            "disprof"
+          ]
+        },
+        {
+          "label": "诊断：加入实例缓冲",
+          "values": {
+            "conv_append_us": 20.0615390625,
+            "compute_us": 6122.340246875,
+            "offset_us": 37.486425
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream",
+            "profile",
+            "shprof"
+          ]
+        },
+        {
+          "label": "长度边界",
+          "values": {
+            "edge_cases": 39,
+            "edge_ids": 1037
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "stream"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/build_stream.py": "stream 调整首段输出顺序，dispatch 处理单图，shadow 区分执行对象的绑定和工作内存。",
+        "cli192/tools/bench_stream.py": "比较同一输入下的交替单次、持续请求、边界及诊断版本，支持离线复算。",
+        "cli192/tools/stream_job.py": "独立构建与发布，只允许换入口和运行库，核对上板包、边界和持续证据。",
+        "cli192/evidence/stream816.json": "记录发布包和试验指纹。"
+      },
+      "reason": "十二轮首段 35.58 降至 28.54 ms。连续 96 请求，切入 Decode 3.15 降至 0.20 ms，Decode 158.45 对 157.18 token/s。单独保留 stream 版本供低延迟需求选择。",
+      "risk": "稳态 Decode 有小幅回落。首次打印来自 Prefill，首步 Decode 需另计。双执行对象和缓冲的生命周期必须随实例，切换绑定不能沿用过期地址。",
+      "next": "分开验证会话和并发请求的绑定生命周期，进一步观察持续热状态下的尾时延。",
+      "commit": "148bebf",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-010",
+        "LFM-012",
+        "LFM-013"
+      ]
+    },
+    {
+      "id": "LFM-015",
+      "title": "固定 W4A16 静态图，逐个消融 NCC 参数",
+      "aliases": [
+        "opt-bw",
+        "opt-aggressive",
+        "split-16a4w-conv-oc",
+        "stable-linearize",
+        "opt-footprint"
+      ],
+      "group": "NP8 编译",
+      "stage": "model",
+      "decision": "reject",
+      "record": "experiments/records/95-retro816.json",
+      "lesson": "experiments/lessons/LFM-015.md",
+      "metrics": [
+        {
+          "label": "同批基准 A",
+          "values": {
+            "decode_tps": 159.5767987556828,
+            "steps": 768
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_a",
+            "shadow"
+          ]
+        },
+        {
+          "label": "只加 opt-bw",
+          "values": {
+            "decode_tps": 151.75457922797546,
+            "steps": 768
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_a",
+            "bw"
+          ]
+        },
+        {
+          "label": "带宽加调度调整",
+          "values": {
+            "decode_tps": 149.52953408769196,
+            "steps": 768
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_a",
+            "reorder"
+          ]
+        },
+        {
+          "label": "带宽加调度及内存调整",
+          "values": {
+            "decode_tps": 149.74999332033786,
+            "steps": 768
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_a",
+            "speed"
+          ]
+        },
+        {
+          "label": "同批基准 B",
+          "values": {
+            "decode_tps": 156.83897230122287,
+            "steps": 512
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_b",
+            "shadow"
+          ]
+        },
+        {
+          "label": "移除 stable-linearize",
+          "values": {
+            "decode_tps": 148.65638672559345,
+            "steps": 512
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_b",
+            "schedule"
+          ]
+        },
+        {
+          "label": "移除 opt-footprint",
+          "values": {
+            "decode_tps": 136.65435763181492,
+            "steps": 512
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "timing_b",
+            "memory"
+          ]
+        },
+        {
+          "label": "移除 opt-aggressive",
+          "values": {
+            "first_divergent_id": 22,
+            "reference_id": 810,
+            "candidate_id": 523
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "forks",
+            "conservative"
+          ]
+        },
+        {
+          "label": "移除 split-16a4w-conv-oc",
+          "values": {
+            "first_divergent_id": 49,
+            "reference_id": 523,
+            "candidate_id": 810
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "ncc",
+            "forks",
+            "nosplit"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/tune_np8.py": "RECIPES 声明参数差异，compile_pairs 保存候选、执行计划和端口。",
+        "cli192/tools/build_np8_fast.py": "提供固定的基准参数和 NP8 编译端口解析。",
+        "cli192/tools/bench_stream.py": "通过 --graphs 选择具体编译编号，先核对清单，再比 ID 和吞吐。"
+      },
+      "reason": "保持输出一致的带宽、调度、内存候选均降低 Decode。移除 --opt-aggressive 或 --split-16a4w-conv-oc 分别在第 22 和第 49 个生成 ID 分叉，保留原参数。",
+      "risk": "这些 ID 是一次固定提示与特定量化图的观察。这里只验证了测试输出差异，未定位到单层数值或具体编译器变换。",
+      "next": "先用 NCC 分层计时定位最大的层，再分别测试该层的张量布局和读写带宽。",
+      "commit": "148bebf",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-010",
+        "LFM-014"
+      ]
+    },
+    {
+      "id": "LFM-016",
+      "title": "复用 W4A16 权重与校准，将短文本单独定形到 512c",
+      "aliases": [
+        "512c",
+        "短上下文",
+        "重新定形",
+        "短包",
+        "187 token/s",
+        "GQA"
+      ],
+      "group": "静态形状",
+      "stage": "continuous",
+      "decision": "use",
+      "record": "experiments/records/95-retro816.json",
+      "lesson": "experiments/lessons/LFM-016.md",
+      "metrics": [
+        {
+          "label": "1024c 十轮对照",
+          "values": {
+            "prefill_tps": 4583.353475023409,
+            "decode_tps": 159.2069741339922,
+            "steps": 1280,
+            "first_output_ms": 28.4395
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "short",
+            "timing",
+            "shadow"
+          ]
+        },
+        {
+          "label": "512c 十轮对照",
+          "values": {
+            "prefill_tps": 5652.888780738134,
+            "decode_tps": 187.04704079262555,
+            "steps": 1280,
+            "first_output_ms": 23.1406
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "short",
+            "timing",
+            "c512"
+          ]
+        },
+        {
+          "label": "1024c 连续请求",
+          "values": {
+            "requests": 96,
+            "steps": 12288,
+            "decode_tps": 158.32260246277792,
+            "wall_ms": 81001.58398000349
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "short",
+            "sustained",
+            "shadow"
+          ]
+        },
+        {
+          "label": "512c 连续请求",
+          "values": {
+            "requests": 96,
+            "steps": 12288,
+            "decode_tps": 183.84525785221794,
+            "wall_ms": 69763.33791499201
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "short",
+            "sustained",
+            "c512"
+          ]
+        },
+        {
+          "label": "端口与边界",
+          "values": {
+            "original_cache_bytes": 12615680,
+            "short_cache_bytes": 6324224,
+            "inputs_per_graph": 34,
+            "outputs_per_graph": 29,
+            "accepted_full": 512,
+            "rejected_input": 513,
+            "long_steps": 384,
+            "long_equal": true,
+            "text_equal": 5,
+            "chat_equal": true
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "short"
+          ]
+        },
+        {
+          "label": "重新编译候选的小批确认",
+          "values": {
+            "rounds": 3,
+            "reference_decode_tps": 158.98295439734656,
+            "short_decode_tps": 185.81661586554662,
+            "short_steps": 384
+          },
+          "source": "experiments/evidence/retro816.json",
+          "path": [
+            "short",
+            "rebuild_board"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/scripts/lfm_fast_graph.py": "--cache 为静态图、两帧卷积端口和有效行选择共用容量参数。",
+        "cli192/tools/build_np8_fast.py": "ports 检查实际 K/V、卷积状态和输出字节数。",
+        "cli192/tools/context512.py": "核对量化来源，隔离 shape_fixer 的日志，编译、验证、发布短包。",
+        "cli192/tools/test_release.py": "按真实上限测试五条原文、模板对话、384 步长文和超窗拒绝。",
+        "cli192/evidence/context512.json": "记录两张图、共享权重、端口及真机清单。"
+      },
+      "reason": "同批十轮 Decode 从 159.21 到 187.05 token/s。96 次持续请求由 158.32 到 183.85 token/s。边界和持续 ID 与 1024c 对齐，512 个输入给出 Prefill 首 ID，Decode 零步，513 个输入以返回码 2 拒绝。",
+      "risk": "模板位置也计入 512。只验证 LFM2.5-230M 的贪心纯文本。模型仍通过 CPU 管理历史状态、准备输入和处理输出，uSDK compute 包含等待。长上下文保留 1024c。",
+      "next": "优先评估同一进程按实际输入与生成上限选择 512c 或 1024c。先测装载开销、内存常驻成本与状态切换，再确定是否启用。",
+      "commit": "cb0814d",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-010",
+        "LFM-014",
+        "LFM-015"
+      ]
+    },
+    {
+      "id": "LFM-017",
+      "title": "先固定容量和 CLI，再比较校准方案",
+      "aliases": [
+        "2048c",
+        "128t",
+        "1t",
+        "GNO=LTS",
+        "65280",
+        "128000"
+      ],
+      "group": "2048c 校准",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/96-calibration2048.json",
+      "lesson": "experiments/lessons/LFM-017.md",
+      "metrics": [
+        {
+          "label": "2048c 普通 256 条",
+          "values": {
+            "读入每秒": 3136.61,
+            "生成每秒": 94.47,
+            "首段毫秒": 41.36
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix256"
+          ]
+        },
+        {
+          "label": "65280c 既有实测，分别为轮数、读入和生成速度",
+          "values": {
+            "rounds": 3,
+            "prefill_tps": 86.78436796572016,
+            "decode_tps": 4.001998196156904
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "large_window"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/build_stream.py": "允许输入已对齐的容量，复用原流式调度。",
+        "cli192/tools/build_context.py": "定形、紧凑化、编译、共享权重提取和成套打包。使用 --runtime 复用同一套 CLI。",
+        "cli192/tools/bench_context.py": "核对设备文件，跑预热、十轮计时、边界与超窗，再复算日志。",
+        "sdk342/scripts/lfm_fast_graph.py": "验证 728 个核心算子的顺序和允许的重新量化位置，复核 83 组权重和 28 对状态参数。"
+      },
+      "reason": "2048c 可用作固定对照。此前 65280c 三轮实测读入每秒 86.78 个、生成每秒 4.00 个，耗时明显过高。128000c 的两个版本都遇到图中单维上限 65535，仅保留 --gno=LTS 也未解决。",
+      "risk": "65280 是已测成功点，尚未找到确切的最大可用长度。满窗执行通过还需另验内容正确性。",
+      "next": "先验证新的容量边界与文字质量，再讨论扩窗。",
+      "commit": "7273c99",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-016"
+      ]
+    },
+    {
+      "id": "LFM-018",
+      "title": "区分校准条数、批数和材料长度",
+      "aliases": [
+        "PTQ",
+        "校准集",
+        "256",
+        "混合语料"
+      ],
+      "group": "2048c 校准",
+      "stage": "model",
+      "decision": "baseline",
+      "record": "experiments/records/96-calibration2048.json",
+      "lesson": "experiments/lessons/LFM-018.md",
+      "metrics": [
+        {
+          "label": "原英文",
+          "values": {
+            "校准条数": 5,
+            "校准长度": 5120,
+            "答对": 45
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "wiki5"
+          ]
+        },
+        {
+          "label": "普通混合",
+          "values": {
+            "校准条数": 32,
+            "校准长度": 9937,
+            "答对": 77
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix32"
+          ]
+        },
+        {
+          "label": "大批混合",
+          "values": {
+            "校准条数": 256,
+            "校准长度": 83351,
+            "答对": 77
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix256"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/scripts/lfm_corpus.py": "固定来源指纹和随机种子，分离校准与留出文章，另外构造加长材料。",
+        "cli192/tools/recalibrate.py": "生成并校验各层校准数据，调用 SDK 的量化入口，保存语料索引和配置。"
+      },
+      "reason": "旧版答对 45 道，混合 32 条和 256 条都答对 77 道。后两组有 13 道变对和 13 道变错。增加样本数没有带来净收益。",
+      "risk": "旧版与混合版同时改变语言和内容。32 条只取一次分层样本，不能保证每个抽样结果相同。",
+      "next": "进一步比较多次独立抽样和部署场景的真实问句。",
+      "commit": "8c799fb",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-017"
+      ]
+    },
+    {
+      "id": "LFM-019",
+      "title": "分开验证最终答案和每一步的选词",
+      "aliases": [
+        "固定历史",
+        "Top1",
+        "真实 Decode",
+        "诊断入口"
+      ],
+      "group": "2048c 校准",
+      "stage": "replay",
+      "decision": "use",
+      "record": "experiments/records/96-calibration2048.json",
+      "lesson": "experiments/lessons/LFM-019.md",
+      "metrics": [
+        {
+          "label": "普通 256 条",
+          "values": {
+            "首词相同": 117,
+            "解码相同": 2038,
+            "解码总数": 2426,
+            "重读相同": 2154,
+            "整段相同": 23
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix256"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/lfm_reference.py": "高精度参考只选有效词表中分数最高的候选，保存前五名和分差。",
+        "cli192/tools/ptq_teacher.py": "构建 CLI 诊断入口，在真实 1t 图上每步喂回上一个参考片段。",
+        "cli192/tools/score_ptq.py": "从日志分别复算首片段、解码、重读和整段相同率，按题成组重采样。",
+        "cli192/tools/ptq_review.py": "隐藏版本名，按内容指纹复用同题同答案的判断，统计每组得失。"
+      },
+      "reason": "普通 256 条真实解码有 2038/2426 一致，重读历史为 2154/2626。前者排除了每题的首片段，后者包括首片段且重新计算历史。",
+      "risk": "参考也会答错。语义判断来自 Codex，需同时查看直接复算的计数。",
+      "next": "下一次换模型或分词器时，重新生成参考和诊断输入。",
+      "commit": "87d1d03",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-018"
+      ]
+    },
+    {
+      "id": "LFM-020",
+      "title": "定位中间数值越界和权重误差",
+      "aliases": [
+        "INT16",
+        "W4",
+        "激活范围",
+        "主干",
+        "输出层"
+      ],
+      "group": "2048c 校准",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/96-calibration2048.json",
+      "lesson": "experiments/lessons/LFM-020.md",
+      "metrics": [
+        {
+          "label": "输出分数风险位置，共 2626 个",
+          "values": {
+            "旧版越界位置": 1252,
+            "普通32越界位置": 62,
+            "普通256越界位置": 2
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "diagnosis"
+          ]
+        },
+        {
+          "label": "只替换主干的一致位置",
+          "values": {
+            "CPU普通主干": 2196,
+            "CPU优化主干": 2333
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "diagnosis"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/scripts/lfm_quant_audit.py": "读取真实权重和量化参数，校验输入、输出缓存并还原权重。",
+        "cli192/tools/ptq_audit.py": "逐版本比较指纹并启动隔离对照。",
+        "cli192/tools/ptq_cpu.py": "拆开原先共享的词表和输出层，控制每次替换的范围。",
+        "cli192/tools/ptq_ranges.py": "在高精度模型中记录 51 处数值范围，并计算越界位置。"
+      },
+      "reason": "普通校准的 83 组权重完全相同。只压缩主干的一致位置由 2196 提升到 2333，值得优先检查主干。",
+      "risk": "越界位置按参考数值估算。电脑上的对照无法复现全部板端行为。",
+      "next": "优先观察注意力投影和前馈层首次出现的大误差。",
+      "commit": "87d1d03",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-019"
+      ]
+    },
+    {
+      "id": "LFM-021",
+      "title": "用 Hessian 改进 4 位权重舍入",
+      "aliases": [
+        "Hessian",
+        "海森矩阵",
+        "权重优化"
+      ],
+      "group": "2048c 校准",
+      "stage": "model",
+      "decision": "use",
+      "record": "experiments/records/96-calibration2048.json",
+      "lesson": "experiments/lessons/LFM-021.md",
+      "metrics": [
+        {
+          "label": "普通 32 条",
+          "values": {
+            "答对": 77,
+            "解码相同": 2044,
+            "生成每秒": 94.61
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix32"
+          ]
+        },
+        {
+          "label": "32 条 Hessian",
+          "values": {
+            "答对": 105,
+            "中文": 54,
+            "英文": 51,
+            "数学": 25,
+            "代码": 11,
+            "解码相同": 2107,
+            "生成每秒": 94.49
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix32_hessian"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/recalibrate.py": "--weight-optimization hessian 传递给 SDK 原生命令，记录输入指纹。",
+        "sdk342/scripts/lfm_fast_graph.py": "校准会影响重新量化节点数量。逐个校验可变节点，保留核心结构和跨图一致性检查。",
+        "PTQ2048-精度报告.md": "列出中英、代码、数学和设备指标的解释及适用范围。"
+      },
+      "reason": "同一批 32 条从 77 题升到 105 题。十轮生成速度分别为每秒 94.61 和 94.49 个片段。当前推荐后者作为短问答候选。",
+      "risk": "仅验证了 32 条 Hessian。256 条 Hessian 和 256 条长校准量化均按用户时间要求停止。未替换正式部署。",
+      "next": "若有完整实验时间，串行跑 256 条 Hessian，与同一份 32 条结果比较。",
+      "commit": "7273c99",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-020"
+      ]
+    },
+    {
+      "id": "LFM-022",
+      "title": "用长文检索和原文预测检查接近满窗时的质量",
+      "aliases": [
+        "长校准",
+        "订单检索",
+        "原文命中",
+        "2047"
+      ],
+      "group": "2048c 校准",
+      "stage": "model",
+      "decision": "defer",
+      "record": "experiments/records/96-calibration2048.json",
+      "lesson": "experiments/lessons/LFM-022.md",
+      "metrics": [
+        {
+          "label": "高精度参考",
+          "values": {
+            "检索": 23,
+            "近满窗": 5,
+            "原文命中": 1326
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "fp32"
+          ]
+        },
+        {
+          "label": "普通 256 条",
+          "values": {
+            "检索": 6,
+            "近满窗": 0,
+            "原文命中": 1073
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix256"
+          ]
+        },
+        {
+          "label": "加长 32 条",
+          "values": {
+            "检索": 4,
+            "近满窗": 0,
+            "原文命中": 1069
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix32_long"
+          ]
+        },
+        {
+          "label": "32 条加 Hessian",
+          "values": {
+            "检索": 8,
+            "近满窗": 0,
+            "原文命中": 1143
+          },
+          "source": "experiments/evidence/calibration2048.json",
+          "path": [
+            "results",
+            "mix32_hessian"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/ptq_longcheck.py": "生成目标位于前、中、后的中英记录。检查回答中出现的所有数字。",
+        "cli192/tools/ptq_natural.py": "排除校准与评估用过的文章，以实际原文作为上一位置的输入，独立核对生成图轨迹。",
+        "PTQ2048-复现.md": "记录原始数据、构建、运行和复算命令。"
+      },
+      "reason": "加长六篇后订单检索由 6/24 降至 4/24。推荐版为 8/24，最靠近满窗的六题仍全部失败。暂缓将长材料检索作为可用功能。",
+      "risk": "重复目标只用于观察长度变化，六个检索目标和十六组原文都只是小样本。",
+      "next": "在相同权重和输入下，先分离分块、位置和缓存误差，再检查是否需要局部提高位宽。",
+      "commit": "87d1d03",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-021"
+      ]
+    },
+    {
+      "id": "LFM-023",
+      "title": "用统一验收发现少记、混算与错包",
+      "aliases": [
+        "PTQ",
+        "2048c",
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "check-model",
+        "验收",
+        "2426",
+        "2626"
+      ],
+      "group": "2048c 开发环境",
+      "stage": "replay",
+      "decision": "use",
+      "record": "experiments/records/97-environment2048.json",
+      "lesson": "experiments/lessons/LFM-023.md",
+      "metrics": [
+        {
+          "label": "统一检查范围",
+          "values": {
+            "设备包": 10,
+            "校准方案": 5,
+            "通过清单": 63,
+            "归档文件": 993,
+            "清理回执": 31,
+            "判读数": 880
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "acceptance"
+          ]
+        },
+        {
+          "label": "统计口径与回归测试",
+          "values": {
+            "首预测": 200,
+            "真实解码": 2426,
+            "环境测试": 18,
+            "模型测试": 15,
+            "计时测试": 3
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "acceptance"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/verify_ptq.py": "校验构建、128t 和 1t 两张图、权重、缓存参数及板卡日志。复算通过后用同一份结果输出 Markdown、CSV 和 JSON。",
+        "cli192/tools/bench_context.py": "拒绝缺失或重复的初始化记录、未知测试名、非法时长和不完整的请求。",
+        "cli192/tools/ptq_teacher.py": "交叉核对读入和真实生成的输出，检查性能窗口和固定历史的实际步数。",
+        "cli192/tools/test_ptq.py": "用内存副本改错分母、清单指纹、分数和来源。带 --integration 时另测历史原始日志。"
+      },
+      "reason": "五组和单组都已通过。原来漏检的错误分母与空指纹现在会被拒绝。五组合验和十个设备包全验生成的 2048c 三份报表逐字节相同。",
+      "risk": "本课使用 Titan 1 的历史记录。880 个唯一判读覆盖六组共 1,200 个回答，沿用原有 Codex 判读。能处理满窗输入与能答对长文题需要分别看。",
+      "next": "替换设备包时，先确认图、运行库和原始日志都来自同一构建，再登记新编号并完整复算。",
+      "commit": "ae162ec",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-013",
+        "LFM-017",
+        "LFM-019",
+        "LFM-026"
+      ]
+    },
+    {
+      "id": "LFM-024",
+      "title": "板测后恢复统计，量化中断后复用校准",
+      "aliases": [
+        "PTQ",
+        "2048c",
+        "断点恢复",
+        "recover_board",
+        "resume-calibration",
+        "采集",
+        "calibrated",
+        "回收"
+      ],
+      "group": "2048c 开发环境",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/97-environment2048.json",
+      "lesson": "experiments/lessons/LFM-024.md",
+      "metrics": [
+        {
+          "label": "板测后恢复",
+          "values": {
+            "恢复位置": 2626,
+            "真实解码": 2426,
+            "解码相同": 2042,
+            "历史重跑占板秒数": 53.841,
+            "新增板测": 0
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "board_recovery"
+          ]
+        },
+        {
+          "label": "主动停止后完整恢复",
+          "values": {
+            "校准条数": 32,
+            "批次": 64,
+            "文件": 960,
+            "文本片段": 9937,
+            "重复采集次数": 0,
+            "恢复耗时秒": 451.642
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "ptq_recovery"
+          ]
+        },
+        {
+          "label": "与历史普通 32 条量化结果逐字节比较",
+          "values": {
+            "一致的量化图": 15,
+            "一致的词嵌入": 1,
+            "一致的配置": 16
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "ptq_recovery"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/bench_stream.py": "记录设备命令退出码，清理成功后释放板卡，保存采集和清理阶段。",
+        "cli192/tools/recover_board.py": "从完整日志恢复设备计时、固定历史逐步预测或原文统计，拒绝换包、缺题、缺清理回执和异常退出。",
+        "cli192/evidence/recovery2048.json": "锁定唯一经过逐位置复核、但没有新版逐条退出码的旧失败记录。",
+        "cli192/tools/recalibrate.py": "计算校准文件指纹，核对可用空间和目录归属，使用独立副本。完整 PTQ 与小样练习分开。",
+        "cli192/tools/ptq_natural.py": "保存原文预测的诊断入口来源和完成阶段，便于事后复查。"
+      },
+      "reason": "恢复出的摘要和 2,626 行位置记录与历史重跑逐字节相同。另在本次普通 32 条实验完成校准后主动中断量化，恢复后没有重复采集。量化目录的 15 张图、1 份词嵌入和 16 份配置均与原完整实验逐字节相同。",
+      "risk": "恢复任务总耗时包含检查和复制。历史重跑占板时间只适用于这一例。校准副本回收后，不能再用旧编号恢复。原量化和恢复日志均有 PyTorch 超出 Converter 支持范围及标量除法警告。本次只确认相同输入下的产物一致，未上板，也未重跑 256 条。",
+      "next": "遇到实际故障先检查原清单的阶段和清理回执。恢复通过，且已确认后续不再需要原校准副本时，再按编号清理。",
+      "commit": "ae162ec",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-018",
+        "LFM-019",
+        "LFM-025"
+      ]
+    },
+    {
+      "id": "LFM-025",
+      "title": "让主机重任务排队，开工前检查时间和空间",
+      "aliases": [
+        "PTQ",
+        "2048c",
+        "WSL",
+        "预算",
+        "内存",
+        "重任务",
+        "host_resources",
+        "cancelled",
+        "SIGTERM",
+        "Hessian"
+      ],
+      "group": "2048c 开发环境",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/97-environment2048.json",
+      "lesson": "experiments/lessons/LFM-025.md",
+      "metrics": [
+        {
+          "label": "历史估时与预算判断",
+          "values": {
+            "预算分钟": 20,
+            "普通256预计秒": 3937.1,
+            "普通256预算": "拒绝启动",
+            "Hessian32预计秒": 894.5,
+            "Hessian32预算": "允许启动"
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "resources"
+          ]
+        },
+        {
+          "label": "本次普通 32 条恢复任务",
+          "values": {
+            "采样次数": 224,
+            "子进程峰值GiB": 3.938,
+            "最低可用内存GiB": 9.342
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "resources"
+          ]
+        },
+        {
+          "label": "三条练习及普通 32 条的四个临时目录",
+          "values": {
+            "回收工作区字节": 4244205568
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "resources"
+          ]
+        }
+      ],
+      "files": {
+        "cli192/tools/recalibrate.py": "按版本、条数、校准窗口和优化方法查看可比历史。--plan 只读，--budget-minutes 同时考虑排队时间。",
+        "cli192/tools/build_context.py": "将定形和编译纳入主机队列，先核对使用的量化图和 CLI 来源。",
+        "cli192/tools/lfm_reference.py": "高精度回答生成先申请主机槽位。",
+        "cli192/tools/ptq_audit.py": "提前核对各实验与题库，量化权重检查和 CPU 对照在同一重任务中执行。",
+        "cli192/tools/ptq_ranges.py": "高精度范围采集排队，已有范围的轻量比较保持独立。",
+        "cli192/tools/ptq_natural.py": "高精度原文参考使用主机槽位，设备原文测试单独申请板卡锁。",
+        "cli192/tools/ptq_longcheck.py": "生成高精度长文参考时排队，复算已有长文结果时无需排队。"
+      },
+      "reason": "真实子进程测试确认重任务互斥，也确认轻量任务和板卡锁能独立工作。主动中断和程序错误分别归档。监测报错时保留计算程序的退出码。归档不完整时禁止回收。",
+      "risk": "两种配置的预算分别只有一次完整历史可用。恢复任务沿用完整实验的保守估计，时间预算不强制终止已开工的任务。单进程常驻内存峰值不代表所有进程合计。虚拟盘和 D 盘共用同一物理介质，余量不能相加。",
+      "next": "积累更多同条件的成功记录。比较预计时间与实际时间，观察量化期间的内存最低值和取消原因。",
+      "commit": "ae162ec",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-018",
+        "LFM-024"
+      ]
+    },
+    {
+      "id": "LFM-026",
+      "title": "按清单配对实验，避免编号为空或选错对照",
+      "aliases": [
+        "PTQ",
+        "2048c",
+        "自动配对",
+        "依赖",
+        "--registered",
+        "--tree",
+        "runs.py",
+        "ptq_registry",
+        "实验编号"
+      ],
+      "group": "2048c 开发环境",
+      "stage": "host",
+      "decision": "use",
+      "record": "experiments/records/97-environment2048.json",
+      "lesson": "experiments/lessons/LFM-026.md",
+      "metrics": [
+        {
+          "label": "来源和复算结果",
+          "values": {
+            "主清单": 50,
+            "补充清单": 13,
+            "自动配对组": 5,
+            "综合摘要": "逐字节相同",
+            "长文摘要": "逐字节相同"
+          },
+          "source": "experiments/evidence/environment2048.json",
+          "path": [
+            "dependencies"
+          ]
+        }
+      ],
+      "files": {
+        "experiments/evidence/ptq2048_sources.json": "固定 50 份主清单以外的 13 份补充来源，包含长回答参考、固定历史和长文题库。",
+        "cli192/tools/stream_job.py": "统一核对运行编号、模型、阶段、通过状态和文件指纹。",
+        "cli192/tools/score_ptq.py": "按注册顺序自动配对，同步检查设备包、窗口、提示词和固定历史。保留手工传参入口。",
+        "cli192/tools/ptq_longcheck.py": "按同一登记表选取长文题库及板测编号。拒绝误传短问答输入。",
+        "cli192/tools/verify_ptq.py": "原文预测明确使用登记编号，生成的三份报表共用同一份已通过复算的数据。"
+      },
+      "reason": "自动配对的两份摘要与手工指定原始编号的结果都相同。普通 32 条恢复后存在两份成功记录，要求唯一结果时会拒绝猜测。旧报告仍能在新增同名实验后原样复算。",
+      "risk": "查询和追溯主要读取清单。验收还要执行 L3 来核对完整文件和日志。对照方向会影响“由错变对”的数目，新增组时要保持基准在前。",
+      "next": "新方案先以独立编号运行。核对设备包和原始输入后，预览 `python3 environment/ptq_registry.py --index` 的差异，经确认再登记新对照组。",
+      "commit": "ae162ec",
+      "precision": "W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-019",
+        "LFM-021",
+        "LFM-023"
+      ]
+    },
+    {
+      "id": "LFM-027",
+      "title": "校准从 32 条增至 128 条，为什么仅多答对一题",
+      "aliases": [
+        "128 条",
+        "Hessian",
+        "PTQ",
+        "FP32",
+        "2048c",
+        "W4A16",
+        "校准集",
+        "长文查号",
+        "端侧速度",
+        "选词一致率"
+      ],
+      "group": "2048c 量化精度",
+      "stage": "model",
+      "decision": "baseline",
+      "record": "experiments/records/98-ptq128.json",
+      "lesson": "experiments/lessons/LFM-027.md",
+      "metrics": [
+        {
+          "label": "电脑 FP32",
+          "values": {
+            "答对": "142/200",
+            "正确率": "71.0%",
+            "数学": "39/40",
+            "代码": "11/24",
+            "长文查号": "23/24",
+            "原文命中": "1326/4096",
+            "读入每秒": 857.27,
+            "生成每秒": 32.38
+          },
+          "source": "experiments/evidence/ptq128.json",
+          "path": [
+            "FP32"
+          ]
+        },
+        {
+          "label": "32 条真机",
+          "values": {
+            "答对": "105/200",
+            "正确率": "52.5%",
+            "数学": "25/40",
+            "代码": "11/24",
+            "长文查号": "8/24",
+            "原文命中": "1143/4096",
+            "首预测": "143/200",
+            "解码一致": "2107/2426",
+            "读入每秒": 3116.3,
+            "生成每秒": 94.54
+          },
+          "source": "experiments/evidence/ptq128.json",
+          "path": [
+            "PTQ32"
+          ]
+        },
+        {
+          "label": "128 条真机",
+          "values": {
+            "答对": "106/200",
+            "正确率": "53.0%",
+            "数学": "35/40",
+            "代码": "3/24",
+            "长文查号": "2/24",
+            "原文命中": "1182/4096",
+            "首预测": "144/200",
+            "解码一致": "2099/2426",
+            "读入每秒": 3163.05,
+            "生成每秒": 95.01
+          },
+          "source": "experiments/evidence/ptq128.json",
+          "path": [
+            "PTQ128"
+          ]
+        }
+      ],
+      "files": {
+        "sdk342/scripts/lfm_corpus.py": "按题型扩充到 128 条，维持留出题和原 32 条样本。",
+        "cli192/tools/recalibrate.py": "开放 128 条参数，沿用原有校准、恢复和量化流程。",
+        "cli192/tools/bench_fp32.py": "新增电脑计时。读取设备包中同一段输入，每轮新建缓存，分开记录首预测与后续生成。",
+        "cli192/tools/bench_context.py": "复用 CLI 1.9.2 的十轮真机计时及满窗边界检查。",
+        "cli192/tools/ptq_teacher.py": "复用单步生成入口，把每一步的输入固定为 FP32 历史。",
+        "cli192/tools/ptq_review.py": "复用相同问题和回答的判读，新增回答按同一规则单独判读。",
+        "cli192/tools/ptq_host.py": "提交 ce378e6 增加断板时的主机解释器备选。此次完整模拟已取消，未计入设备结论。",
+        "PTQ2048-复现.md": "增加本次编号、复核命令和重新计时的方法。"
+      },
+      "reason": "128 条版比 FP32 少答对 36 题，低 18 个百分点。对照 32 条版，30 题改对、29 题改错，净增 1 题。按题重抽的 95% 区间为 −7 至 +8 个百分点。建议维持原 32 条对照，不据此切换默认包。",
+      "risk": "只用一个校准种子。按答案意思判分有主观误差。长文每档仅 6 题，输出最多 16 个 token。128 条版有 10 题耗尽预算没给数字，另有 9 题未给数字便结束，3 题给错号码。转换环境的版本和除法警告见独立报告。电脑和真机的速度不能用于推算单独量化带来的收益。",
+      "next": "保留 32 条对照。在有足够空间的查号题先延长输出，区分来不及回答和给错编号。固定样本数，分层提高主干投影精度，观察代码和长文能否一起恢复，再决定哪些层需要 8 位。",
+      "commit": "985757a",
+      "precision": "FP32 对照 · W4A16 · Converter 8.16.0",
+      "related": [
+        "LFM-017",
+        "LFM-019",
+        "LFM-022",
+        "LFM-026"
+      ]
+    },
+    {
+      "id": "LFM-028",
+      "title": "一条命令复算 32 条、128 条与 FP32，避免混入旧成绩",
+      "aliases": [
+        "统一登记",
+        "自动报告",
+        "hessian128-2048",
+        "PTQ128",
+        "511",
+        "FP32 计时",
+        "交接"
+      ],
+      "group": "2048c 实验验收",
+      "stage": "replay",
+      "decision": "use",
+      "record": "experiments/records/99-acceptance128.json",
+      "lesson": "experiments/lessons/LFM-028.md",
+      "metrics": [
+        {
+          "label": "新对照复核",
+          "values": {
+            "来源清单": 26,
+            "归档文件": 381,
+            "判读组合": 511,
+            "新增判读": 145,
+            "一致报告": 7
+          },
+          "source": "experiments/evidence/acceptance128.json",
+          "path": [
+            "新对照"
+          ]
+        },
+        {
+          "label": "明细行数",
+          "values": {
+            "逐题": 200,
+            "逐位置": 2626,
+            "长文": 72,
+            "逐轮含预热": 33
+          },
+          "source": "experiments/evidence/acceptance128.json",
+          "path": [
+            "行数"
+          ]
+        },
+        {
+          "label": "原五组复核",
+          "values": {
+            "版本数": 5,
+            "来源清单": 63,
+            "归档文件": 993
+          },
+          "source": "experiments/evidence/acceptance128.json",
+          "path": [
+            "旧五组"
+          ]
+        }
+      ],
+      "files": {
+        "experiments/evidence/ptq128.json": "沿用本批实验角色、输入指纹及目标分数。先从日志计算，再和这里的结果核对。",
+        "experiments/evidence/ptq_suites/hessian128-2048.json": "新增登记。固定 26 份来源清单、工具版本、输入和两套设备包，避免同名结果混用。",
+        "cli192/tools/verify_ptq.py": "复用构建与计时检查。只有确实测过整段重读的批次才计这一项。输出汇总和三组独立时延。",
+        "cli192/tools/ptq_pair.py": "复核每道题的得失、真实生成位置和查号失败分类，输出四张明细表。相同答案沿用同一判读。",
+        "cli192/tools/bench_fp32.py": "增加离线复算。检查轮次、输出、结束符、时长和输入指纹，预热不参与速度计算。",
+        "cli192/tools/score_ptq.py": "按登记顺序选择两个版本。无整段重读时跳过这一项，保留逐步解码。",
+        "cli192/tools/test_ptq.py": "覆盖错包、错指纹、异常计时、错分母和设备选择。设备路由测试会在实际调用前拦截。",
+        "experiments/evidence/acceptance128.json": "保存离线验收编号、清单校验和、报告行数及独立重算对照。",
+        "PTQ2048-复现.md": "补入统一命令、输出位置和单独复核计时的方法。"
+      },
+      "reason": "两次独立复算产生的七份报告逐字节一致。旧五组独立通过。真机实测与本次离线复算的编号分别保留，遇到同包多次运行也能找到正确来源。",
+      "risk": "复算能发现记录和输入错误。它沿用历史判读和历史设备日志，无法说明换一批题或今天重新上板的表现。电脑 CPU 与 Titan 1 速度不能直接相除来判断量化收益。",
+      "next": "后续同协议对照先固定来源，再查登记清单并运行验收。若评测题量、上下文容量或计时轮数更改，先更新相应协议和反例，保留旧组的分母。",
+      "precision": "历史 FP32 与 W4A16 · 2048c · 离线复算",
+      "related": [
+        "LFM-023",
+        "LFM-026",
+        "LFM-027"
+      ]
+    }
+  ]
+}

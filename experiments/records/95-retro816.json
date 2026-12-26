@@ -1,0 +1,480 @@
+[
+  {
+    "id": "LFM-013",
+    "title": "统一选择设备包，逐轮验收并回收工作副本",
+    "group": "实验管理",
+    "aliases": [
+      "统一验收",
+      "自动归档",
+      "受控清理",
+      "计时漏检",
+      "L0/L1/L2/L3"
+    ],
+    "stage": "model",
+    "decision": "use",
+    "why": "多个设备包曾各用一套入口。若某个指标整列缺失，单靠检查已有列也可能报告通过。重建工作副本容易散落在 WSL 或仓库根目录。",
+    "change": "从管理根用 check-model.ps1 指定模型、级别和版本。accept.py 负责选择设备包，release816.py 比对入口、运行库和图。experiment.py 写清单、命令、原始记录和文件哈希，doctor.py 预览回收。只有成功且不要求保留的独立副本才自动回收。前后两次运行都从原始日志校验必需字段、唯一记录和实际次数。",
+    "files": {
+      "cli192/tools/lfm_metrics.py": "detail 校验必需计时和真实解码步数。aggregate 复查所有正式轮的计时字段集合。",
+      "cli192/tools/bench_fast.py": "正式测量和诊断组调用共用校验。",
+      "cli192/tools/report_fast.py": "从原始记录重新计算每轮聚合，避免信任已有 CSV。",
+      "cli192/tools/test_metrics.py": "覆盖缺行、重复、步数异常和整列漏检。",
+      "cli192/tools/fast_job.py": "重建新设备包，保存编译、回归、发布指纹和回收结果。",
+      "FAST.md": "管理根入口、重现命令和证据范围。管理脚本由 main 分支维护。",
+      "cli192/tools/context512.py": "让定形和图变换在当前 WSL 任务目录运行。SDK 额外生成的日志收入归档。"
+    },
+    "verify": "在 PowerShell 管理根运行 .\\environment\\check-model.ps1 -Model lfm2.5 -Level all。显式上板再选 -Level L3 -Device -Variant short -Serial <串号>。在 WSL 先运行 python3 -B environment/doctor.py cleanup lfm2.5 --dry-run 查看可回收目录。证据编号与 SHA-256 见 retro816.json。",
+    "reason": "五种登记包通过离线检查。隔离重建、真机回归和回放完成后，当前任务副本回收 2,198,921,216 字节。原 fast 成品仍可用。",
+    "risk": "L3 离线是复算。失败现场默认保留，调查完成后才按编号显式清理。重编译可能改变包哈希，不能沿用别的包的真机结论。",
+    "question": "同一指标在所有轮都缺失时，怎样防止通过？",
+    "answer": "每轮根据版本和测量组要求固定字段及计数，再确认所有轮的字段集合一致。",
+    "next": "将每轮的设备温度、PowerHAL 申请和回调事件归入同一实验，便于解释长测波动。",
+    "data": [
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "一次完整重建与统一验收",
+        "path": [
+          "acceptance"
+        ],
+        "fields": [
+          "offline_variants",
+          "rebuild_runs",
+          "disposed_bytes",
+          "rebuilt_package_sha256",
+          "short_live_package_sha256"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-009",
+      "LFM-012"
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "4d755b3"
+  },
+  {
+    "id": "LFM-014",
+    "title": "把首段输出提前，并按常驻执行对象保存绑定",
+    "group": "CLI 流式",
+    "aliases": [
+      "stream",
+      "首段",
+      "切图",
+      "常驻",
+      "ShortConv",
+      "16 KiB"
+    ],
+    "stage": "continuous",
+    "decision": "use",
+    "why": "基线已经做到每 128t 和每 1t 各一次计算。打印首段前仍切换到 Decode，重复请求时要重复建立运行时绑定。",
+    "change": "在 CLI 1.9.2 的隔离副本修改入口和 uSDK 运行库。Prefill 产生首 ID 后先输出，再切入 Decode。每形状单图走直接调度，两个常驻执行对象各自记住有效内存绑定，ShortConv 按实例保留 16 KiB 缓冲。",
+    "files": {
+      "cli192/tools/build_stream.py": "stream 调整首段输出顺序，dispatch 处理单图，shadow 区分执行对象的绑定和工作内存。",
+      "cli192/tools/bench_stream.py": "比较同一输入下的交替单次、持续请求、边界及诊断版本，支持离线复算。",
+      "cli192/tools/stream_job.py": "独立构建与发布，只允许换入口和运行库，核对上板包、边界和持续证据。",
+      "cli192/evidence/stream816.json": "记录发布包和试验指纹。"
+    },
+    "verify": "在 WSL 用 stream_job.py build --controls 新建候选，再以 bench_stream.py <构建编号> fast shadow --rounds 12 交替测量。正式包用 stream_job.py verify --replay，跨 39 个输入长度边界逐一比较 1037 个 ID。",
+    "reason": "十二轮首段 35.58 降至 28.54 ms。连续 96 请求，切入 Decode 3.15 降至 0.20 ms，Decode 158.45 对 157.18 token/s。单独保留 stream 版本供低延迟需求选择。",
+    "risk": "稳态 Decode 有小幅回落。首次打印来自 Prefill，首步 Decode 需另计。双执行对象和缓冲的生命周期必须随实例，切换绑定不能沿用过期地址。",
+    "question": "切图变快为何没有增加每秒 Decode token？",
+    "answer": "切图发生在阶段边界。稳态指标只统计 Decode 自身的步数和耗时。",
+    "next": "分开验证会话和并发请求的绑定生命周期，进一步观察持续热状态下的尾时延。",
+    "data": [
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "1024c 基准十二轮",
+        "path": [
+          "stream",
+          "timing",
+          "fast"
+        ],
+        "fields": [
+          "steps",
+          "first_output_ms",
+          "switch_ms",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "1024c 流式十二轮",
+        "path": [
+          "stream",
+          "timing",
+          "shadow"
+        ],
+        "fields": [
+          "steps",
+          "first_output_ms",
+          "switch_ms",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "1024c 连续请求基准",
+        "path": [
+          "stream",
+          "sustained",
+          "fast"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "switch_ms",
+          "back_ms",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "1024c 连续请求流式",
+        "path": [
+          "stream",
+          "sustained",
+          "shadow"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "switch_ms",
+          "back_ms",
+          "decode_tps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "诊断：仅直接调度",
+        "path": [
+          "stream",
+          "profile",
+          "disprof"
+        ],
+        "fields": [
+          "conv_append_us",
+          "compute_us",
+          "offset_us"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "诊断：加入实例缓冲",
+        "path": [
+          "stream",
+          "profile",
+          "shprof"
+        ],
+        "fields": [
+          "conv_append_us",
+          "compute_us",
+          "offset_us"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "长度边界",
+        "path": [
+          "stream"
+        ],
+        "fields": [
+          "edge_cases",
+          "edge_ids"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-010",
+      "LFM-012",
+      "LFM-013"
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "148bebf"
+  },
+  {
+    "id": "LFM-015",
+    "title": "固定 W4A16 静态图，逐个消融 NCC 参数",
+    "group": "NP8 编译",
+    "aliases": [
+      "opt-bw",
+      "opt-aggressive",
+      "split-16a4w-conv-oc",
+      "stable-linearize",
+      "opt-footprint"
+    ],
+    "stage": "model",
+    "decision": "reject",
+    "why": "同一张图在同一板上可尝试编译调度和带宽选项。仅看生成图或执行计划无法判断量化结果和时延。",
+    "change": "锁定 8.16.0 W4A16 图、NCC 和原始参数。各候选分别编译 128t 与 1t，成对提取共享权重，检查每图一个 MDLA 步骤和端口，再在同一 CLI 运行库固定输入按组对比。",
+    "files": {
+      "cli192/tools/tune_np8.py": "RECIPES 声明参数差异，compile_pairs 保存候选、执行计划和端口。",
+      "cli192/tools/build_np8_fast.py": "提供固定的基准参数和 NP8 编译端口解析。",
+      "cli192/tools/bench_stream.py": "通过 --graphs 选择具体编译编号，先核对清单，再比 ID 和吞吐。"
+    },
+    "verify": "从 FAST.md 的 8.16 源图开始。运行 tune_np8.py <源图目录> bw reorder speed，再用 bench_stream.py <CLI构建编号> shadow bw reorder speed --graphs <候选编号> --rounds 6。另批逐项删除优化标志。预热一旦出现 ID 分叉即保留失败日志。历史编号见 retro816.json。",
+    "reason": "保持输出一致的带宽、调度、内存候选均降低 Decode。移除 --opt-aggressive 或 --split-16a4w-conv-oc 分别在第 22 和第 49 个生成 ID 分叉，保留原参数。",
+    "risk": "这些 ID 是一次固定提示与特定量化图的观察。这里只验证了测试输出差异，未定位到单层数值或具体编译器变换。",
+    "question": "出现首处分叉后能直接以更高吞吐发布吗？",
+    "answer": "当前改动的目标是保持既定行为，先回退并保留固定历史的分叉证据。若接受数值改变，需另做质量评估。",
+    "next": "先用 NCC 分层计时定位最大的层，再分别测试该层的张量布局和读写带宽。",
+    "data": [
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "同批基准 A",
+        "path": [
+          "ncc",
+          "timing_a",
+          "shadow"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "只加 opt-bw",
+        "path": [
+          "ncc",
+          "timing_a",
+          "bw"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "带宽加调度调整",
+        "path": [
+          "ncc",
+          "timing_a",
+          "reorder"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "带宽加调度及内存调整",
+        "path": [
+          "ncc",
+          "timing_a",
+          "speed"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "同批基准 B",
+        "path": [
+          "ncc",
+          "timing_b",
+          "shadow"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "移除 stable-linearize",
+        "path": [
+          "ncc",
+          "timing_b",
+          "schedule"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "移除 opt-footprint",
+        "path": [
+          "ncc",
+          "timing_b",
+          "memory"
+        ],
+        "fields": [
+          "decode_tps",
+          "steps"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "移除 opt-aggressive",
+        "path": [
+          "ncc",
+          "forks",
+          "conservative"
+        ],
+        "fields": [
+          "first_divergent_id",
+          "reference_id",
+          "candidate_id"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "移除 split-16a4w-conv-oc",
+        "path": [
+          "ncc",
+          "forks",
+          "nosplit"
+        ],
+        "fields": [
+          "first_divergent_id",
+          "reference_id",
+          "candidate_id"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-010",
+      "LFM-014"
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "148bebf"
+  },
+  {
+    "id": "LFM-016",
+    "title": "复用 W4A16 权重与校准，将短文本单独定形到 512c",
+    "group": "静态形状",
+    "aliases": [
+      "512c",
+      "短上下文",
+      "重新定形",
+      "短包",
+      "187 token/s",
+      "GQA"
+    ],
+    "stage": "continuous",
+    "decision": "use",
+    "why": "短连贯问答仍按 1024c 静态缓冲执行。LFM 的 6 层 GQA 需要定长 K/V，另 8 层 ShortConv 始终只需两帧。",
+    "change": "用原 8.16 PTQ 按 128t512c 与 1t512c 重新定形。核对两阶段各 83 组 W4 及缓存量化哈希与 1024c 一致。K/V 容量减半，ShortConv 两帧不变，成对重编译、提取共享权重并做整包独立实测。",
+    "files": {
+      "sdk342/scripts/lfm_fast_graph.py": "--cache 为静态图、两帧卷积端口和有效行选择共用容量参数。",
+      "cli192/tools/build_np8_fast.py": "ports 检查实际 K/V、卷积状态和输出字节数。",
+      "cli192/tools/context512.py": "核对量化来源，隔离 shape_fixer 的日志，编译、验证、发布短包。",
+      "cli192/tools/test_release.py": "按真实上限测试五条原文、模板对话、384 步长文和超窗拒绝。",
+      "cli192/evidence/context512.json": "记录两张图、共享权重、端口及真机清单。"
+    },
+    "verify": "WSL 中用 context512.py build <8.16源图目录> 获取新编号。用 bench_stream.py <CLI构建编号> shadow c512 --graphs <新编号> --rounds 10 重测，分别验证持续请求和 512/513 边界。已有成品用 context512.py verify --replay，或 PowerShell 统一入口实测 short。",
+    "reason": "同批十轮 Decode 从 159.21 到 187.05 token/s。96 次持续请求由 158.32 到 183.85 token/s。边界和持续 ID 与 1024c 对齐，512 个输入给出 Prefill 首 ID，Decode 零步，513 个输入以返回码 2 拒绝。",
+    "risk": "模板位置也计入 512。只验证 LFM2.5-230M 的贪心纯文本。模型仍通过 CPU 管理历史状态、准备输入和处理输出，uSDK compute 包含等待。长上下文保留 1024c。",
+    "question": "把 CLI 配置中的 1024 改成 512，能达到同样效果吗？",
+    "answer": "DLA 内的矩阵维度与缓存端口在定形时固定。要同步修改静态图、编译、运行库及配置。",
+    "next": "优先评估同一进程按实际输入与生成上限选择 512c 或 1024c。先测装载开销、内存常驻成本与状态切换，再确定是否启用。",
+    "data": [
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "1024c 十轮对照",
+        "path": [
+          "short",
+          "timing",
+          "shadow"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps",
+          "steps",
+          "first_output_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "512c 十轮对照",
+        "path": [
+          "short",
+          "timing",
+          "c512"
+        ],
+        "fields": [
+          "prefill_tps",
+          "decode_tps",
+          "steps",
+          "first_output_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "1024c 连续请求",
+        "path": [
+          "short",
+          "sustained",
+          "shadow"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "decode_tps",
+          "wall_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "512c 连续请求",
+        "path": [
+          "short",
+          "sustained",
+          "c512"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "decode_tps",
+          "wall_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "端口与边界",
+        "path": [
+          "short"
+        ],
+        "fields": [
+          "original_cache_bytes",
+          "short_cache_bytes",
+          "inputs_per_graph",
+          "outputs_per_graph",
+          "accepted_full",
+          "rejected_input",
+          "long_steps",
+          "long_equal",
+          "text_equal",
+          "chat_equal"
+        ]
+      },
+      {
+        "file": "experiments/evidence/retro816.json",
+        "label": "重新编译候选的小批确认",
+        "path": [
+          "short",
+          "rebuild_board"
+        ],
+        "fields": [
+          "rounds",
+          "reference_decode_tps",
+          "short_decode_tps",
+          "short_steps"
+        ]
+      }
+    ],
+    "related": [
+      "LFM-010",
+      "LFM-014",
+      "LFM-015"
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "commit": "cb0814d"
+  }
+]

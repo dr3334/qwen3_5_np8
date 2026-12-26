@@ -1,0 +1,162 @@
+[
+  {
+    "id": "LFM-007",
+    "title": "把权重共享和 CPU 亲和性分开测",
+    "aliases": [
+      "extract-shared",
+      "taskset",
+      "f0",
+      "双实例",
+      "140 token/s"
+    ],
+    "group": "CLI 部署",
+    "stage": "model",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "why": "切换 128t 和 1t 时会重新加载静态权重。默认调度下 8.16 的 Decode 只有约 100 token/s，需要将调度与切图开销分开测。",
+    "change": "先复核原包的 20 个文件，用 NP8 的 extract-shared -e intersection 成对提取两图共有的 668 项静态数据。再分别以默认调度和 taskset f0 运行原版 main。两种调度内的 A、B 组各预热一次，随后轮换顺序，各测十次。",
+    "files": {
+      "cli192/config.shared.yaml": "设置 sharedWeightsPaths 和 useLmHeadSharedWeights，保留原版配置。",
+      "cli192/tools/shared_np8.py": "检查输入包、配置和提取结果。对比 33 个常规输入、29 个输出及新增的索引 33。",
+      "cli192/evidence/shared816.json": "记录配对后两张 DLA、共享权重和设备包 SHA-256。",
+      "cli192/tools/story128.ids": "固定与原长测相同的 128 个输入 ID。",
+      "cli192/tools/bench_shared.py": "新建 ADB 临时目录，核对哈希、CPU 掩码和所有生成 ID，结束时删除该目录。",
+      "cli192/tools/report_shared.py": "逐份复算原始日志，按总有效 token 除以总阶段时间汇总，把第一个 ID 归入 Prefill。",
+      "experiments/evidence/shared-window.json": "由 outputs/LFM816-Shared/runs 下各次原始日志重新计算的证据。"
+    },
+    "verify": "在 WSL 的分支 cli192/tools 目录执行 python3 -B shared_np8.py --build，再分别运行 python3 -B bench_shared.py --cpu auto 和 python3 -B bench_shared.py --cpu f0。使用 python3 -B report_shared.py 20261225_174746_093315 可离线复算旧记录。",
+    "reason": "两图静态工件合计从 236394903 降至 118796779 字节。固定性能核后，切入 Decode 从 84.37 降至 8.42 ms，稳态吞吐从 140.56 到 142.54 token/s。十对长文及五道短题的 ID 一致。",
+    "risk": "f0 在 Titan 1 对应 CPU 4 至 7。其他设备先核对 cpu_capacity。不同 Converter 生成的 ID 可能不同。共享包和原包严禁混搭。",
+    "question": "为什么不能把切图节省的约 76 ms 平摊后称为每步 Decode 加速？",
+    "answer": "每次请求只切入一次 Decode，单步吞吐的计时从切换结束后开始。亲和性对逐步 CPU 工作和等待更直接。",
+    "next": "保持相同输入、亲和性和共享权重，观察单进程运行超过 30 秒的表现。",
+    "related": [
+      "LFM-006"
+    ],
+    "data": [
+      {
+        "file": "experiments/evidence/shared-window.json",
+        "label": "默认调度 / 独占",
+        "path": [
+          "auto",
+          "A"
+        ],
+        "fields": [
+          "n",
+          "prefill_tps",
+          "decode_tps",
+          "switch_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/shared-window.json",
+        "label": "默认调度 / 共享",
+        "path": [
+          "auto",
+          "B"
+        ],
+        "fields": [
+          "n",
+          "prefill_tps",
+          "decode_tps",
+          "switch_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/shared-window.json",
+        "label": "性能核 / 独占",
+        "path": [
+          "big",
+          "A"
+        ],
+        "fields": [
+          "n",
+          "prefill_tps",
+          "decode_tps",
+          "switch_ms"
+        ]
+      },
+      {
+        "file": "experiments/evidence/shared-window.json",
+        "label": "性能核 / 共享",
+        "path": [
+          "big",
+          "B"
+        ],
+        "fields": [
+          "n",
+          "prefill_tps",
+          "decode_tps",
+          "switch_ms"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "LFM-008",
+    "title": "连续请求时按 25 秒续期 PowerHAL",
+    "aliases": [
+      "PowerHAL",
+      "30 秒降速",
+      "续期",
+      "main_window"
+    ],
+    "group": "持续运行",
+    "stage": "continuous",
+    "decision": "use",
+    "precision": "W4A16 · Converter 8.16.0",
+    "why": "单进程默认只申请一次 30 秒性能窗口，长时间运行后吞吐下降。短测无法证明是否能持续。",
+    "change": "从 CLI 1.9.2 原入口生成独立 main_window，使用 SDK 自带的 ScopePerformancer。进入请求、Prefill 和每八步 Decode 时检查单调时钟。到 25 秒先销毁原对象，再按原参数申请 30 秒。仅影响本次进程。",
+    "files": {
+      "cli192/tools/build_window.py": "核实厂商源码指纹，临时组装入口，输出锁句柄、申请时间和释放回调。退出构建即删除临时编译目录。",
+      "cli192/tools/bench_shared.py": "--sustained 将 48 个请求交给同一 CLI 进程。--window 1 开启续期。",
+      "cli192/tools/report_shared.py": "series 分别计算每 12 个请求的 Decode 和首尾区间。",
+      "experiments/evidence/shared-window.json": "保存两次 6144 步的吞吐与原始日志哈希。"
+    },
+    "verify": "在 cli192/tools 执行 python3 -B build_window.py。先运行 python3 -B bench_shared.py --cpu f0 --sustained，再加 --window 1 重跑。输入均为同一 128t，每个请求 128 步。查看 series.log 和 samples.csv。",
+    "reason": "原版最后 12 次只有 62.66 token/s。续期后最后 12 次达到 141.32 token/s，所有 48 次的生成 ID 一致。",
+    "risk": "日志记录两次申请和两次释放调用，最后一条释放回调为 ok=0。未确认厂商返回值语义。测试覆盖约 46 秒，不保证任意长时间都能保持该速度。",
+    "question": "续期会改变每步的网络计算量吗？",
+    "answer": "没有改图。续期改变的是当前进程的性能请求有效期。需继续报告分段吞吐和温度条件。",
+    "next": "保留续期窗口，测量选词、缓存绑定和 uSDK 提交等待，再决定哪些计算移到 MDLA。",
+    "related": [
+      "LFM-007"
+    ],
+    "data": [
+      {
+        "file": "experiments/evidence/shared-window.json",
+        "label": "原版 main",
+        "path": [
+          "stock"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "prefill_tps",
+          "decode_tps",
+          "first_12",
+          "last_12",
+          "powerhal_enable",
+          "powerhal_free"
+        ]
+      },
+      {
+        "file": "experiments/evidence/shared-window.json",
+        "label": "续期 main_window",
+        "path": [
+          "renew"
+        ],
+        "fields": [
+          "requests",
+          "steps",
+          "prefill_tps",
+          "decode_tps",
+          "first_12",
+          "last_12",
+          "powerhal_enable",
+          "powerhal_free"
+        ]
+      }
+    ]
+  }
+]

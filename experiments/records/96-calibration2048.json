@@ -1,0 +1,388 @@
+[
+  {
+    "id": "LFM-017",
+    "title": "先固定容量和 CLI，再比较校准方案",
+    "group": "2048c 校准",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "2048c",
+      "128t",
+      "1t",
+      "GNO=LTS",
+      "65280",
+      "128000"
+    ],
+    "why": "容量改变会影响速度，运行库改变也会影响结果。要判断校准是否有用，需要先锁住这些条件。",
+    "change": "把输入分块宽度固定为 128，生成图每步处理 1 个，上下文容量固定为 2,048。两张图从一份量化结果生成。后续各组直接复制首组的入口和运行库，并检查配置、编译选项、端口及缓存大小。",
+    "files": {
+      "cli192/tools/build_stream.py": "允许输入已对齐的容量，复用原流式调度。",
+      "cli192/tools/build_context.py": "定形、紧凑化、编译、共享权重提取和成套打包。使用 --runtime 复用同一套 CLI。",
+      "cli192/tools/bench_context.py": "核对设备文件，跑预热、十轮计时、边界与超窗，再复算日志。",
+      "sdk342/scripts/lfm_fast_graph.py": "验证 728 个核心算子的顺序和允许的重新量化位置，复核 83 组权重和 28 对状态参数。"
+    },
+    "verify": "按 PTQ2048-复现.md 第三步跑 --full。确认 2047 输入后仍有一步，2048 输入后为零步，2049 被拒绝。检查编译日志中两图均为一个 MDLA 步骤。",
+    "reason": "2048c 可用作固定对照。此前 65280c 三轮实测读入每秒 86.78 个、生成每秒 4.00 个，耗时明显过高。128000c 的两个版本都遇到图中单维上限 65535，仅保留 --gno=LTS 也未解决。",
+    "risk": "65280 是已测成功点，尚未找到确切的最大可用长度。满窗执行通过还需另验内容正确性。",
+    "question": "读入 2048 个片段要提交几次？",
+    "answer": "每次 128 个，需要 16 次。读完已得到首个预测，没有额外空间继续写入历史。",
+    "next": "先验证新的容量边界与文字质量，再讨论扩窗。",
+    "data": [
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "2048c 普通 256 条",
+        "path": [
+          "results",
+          "mix256"
+        ],
+        "fields": [
+          "读入每秒",
+          "生成每秒",
+          "首段毫秒"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "65280c 既有实测，分别为轮数、读入和生成速度",
+        "path": [
+          "large_window"
+        ],
+        "fields": [
+          "rounds",
+          "prefill_tps",
+          "decode_tps"
+        ]
+      }
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "related": [
+      "LFM-016"
+    ],
+    "commit": "7273c99"
+  },
+  {
+    "id": "LFM-018",
+    "title": "区分校准条数、批数和材料长度",
+    "group": "2048c 校准",
+    "stage": "model",
+    "decision": "baseline",
+    "aliases": [
+      "PTQ",
+      "校准集",
+      "256",
+      "混合语料"
+    ],
+    "why": "旧版设了十个批次，但实际上只有五篇英文材料。只看批次数会高估内容覆盖。",
+    "change": "按任务类型从 256 条中抽出 32 条。保留中英文、长文、多轮、算术和代码。训练后量化先用每条材料采集一批读入和一批单步数据，再核对每层的分词与缓存。",
+    "files": {
+      "sdk342/scripts/lfm_corpus.py": "固定来源指纹和随机种子，分离校准与留出文章，另外构造加长材料。",
+      "cli192/tools/recalibrate.py": "生成并校验各层校准数据，调用 SDK 的量化入口，保存语料索引和配置。"
+    },
+    "verify": "按复现文档第二步分别运行 --size 32 和 --size 256。检查 256 条共 512 批、15 个处理单元各 512 个文件、3,840 组分词拼接全部匹配。",
+    "reason": "旧版答对 45 道，混合 32 条和 256 条都答对 77 道。后两组有 13 道变对和 13 道变错。增加样本数没有带来净收益。",
+    "risk": "旧版与混合版同时改变语言和内容。32 条只取一次分层样本，不能保证每个抽样结果相同。",
+    "question": "为什么 256 条对应 7680 个文件？",
+    "answer": "每条产生两批，十四层和末端输出各保存一份，即 256 × 2 × 15。",
+    "next": "进一步比较多次独立抽样和部署场景的真实问句。",
+    "data": [
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "原英文",
+        "path": [
+          "results",
+          "wiki5"
+        ],
+        "fields": [
+          "校准条数",
+          "校准长度",
+          "答对"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "普通混合",
+        "path": [
+          "results",
+          "mix32"
+        ],
+        "fields": [
+          "校准条数",
+          "校准长度",
+          "答对"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "大批混合",
+        "path": [
+          "results",
+          "mix256"
+        ],
+        "fields": [
+          "校准条数",
+          "校准长度",
+          "答对"
+        ]
+      }
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "related": [
+      "LFM-017"
+    ],
+    "commit": "8c799fb"
+  },
+  {
+    "id": "LFM-019",
+    "title": "分开验证最终答案和每一步的选词",
+    "group": "2048c 校准",
+    "stage": "replay",
+    "decision": "use",
+    "aliases": [
+      "固定历史",
+      "Top1",
+      "真实 Decode",
+      "诊断入口"
+    ],
+    "why": "两个模型一旦选了不同的词，后面的历史就会分叉。逐段直接比较无法判断后续选词差异从何而来。",
+    "change": "先在电脑上生成同一批高精度参考。板上分别做自由问答、固定历史的逐步生成、完整重读历史三种测试。正式入口计速度，诊断入口只计精度。",
+    "files": {
+      "cli192/tools/lfm_reference.py": "高精度参考只选有效词表中分数最高的候选，保存前五名和分差。",
+      "cli192/tools/ptq_teacher.py": "构建 CLI 诊断入口，在真实 1t 图上每步喂回上一个参考片段。",
+      "cli192/tools/score_ptq.py": "从日志分别复算首片段、解码、重读和整段相同率，按题成组重采样。",
+      "cli192/tools/ptq_review.py": "隐藏版本名，按内容指纹复用同题同答案的判断，统计每组得失。"
+    },
+    "verify": "按复现文档第四步核对 teacher.csv 和 fixed.csv。两次自由回答的前 16 个位置应相同，判断语义用最多 64 个输出的版本。",
+    "reason": "普通 256 条真实解码有 2038/2426 一致，重读历史为 2154/2626。前者排除了每题的首片段，后者包括首片段且重新计算历史。",
+    "risk": "参考也会答错。语义判断来自 Codex，需同时查看直接复算的计数。",
+    "question": "为什么按题抽样？",
+    "answer": "同一道题的多个位置共享历史，不能当成完全独立的样本。",
+    "next": "下一次换模型或分词器时，重新生成参考和诊断输入。",
+    "data": [
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "普通 256 条",
+        "path": [
+          "results",
+          "mix256"
+        ],
+        "fields": [
+          "首词相同",
+          "解码相同",
+          "解码总数",
+          "重读相同",
+          "整段相同"
+        ]
+      }
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "related": [
+      "LFM-018"
+    ],
+    "commit": "87d1d03"
+  },
+  {
+    "id": "LFM-020",
+    "title": "定位中间数值越界和权重误差",
+    "group": "2048c 校准",
+    "stage": "host",
+    "decision": "use",
+    "aliases": [
+      "INT16",
+      "W4",
+      "激活范围",
+      "主干",
+      "输出层"
+    ],
+    "why": "增加到 256 条后，越界风险继续下降，但答题分数持平。需要检查还有哪些误差。",
+    "change": "从量化图提取 83 组全连接权重和逐层表示范围。在电脑上分别只替换输出层、只替换主干和同时替换两者。输入词表保持高精度。",
+    "files": {
+      "sdk342/scripts/lfm_quant_audit.py": "读取真实权重和量化参数，校验输入、输出缓存并还原权重。",
+      "cli192/tools/ptq_audit.py": "逐版本比较指纹并启动隔离对照。",
+      "cli192/tools/ptq_cpu.py": "拆开原先共享的词表和输出层，控制每次替换的范围。",
+      "cli192/tools/ptq_ranges.py": "在高精度模型中记录 51 处数值范围，并计算越界位置。"
+    },
+    "verify": "按复现文档第四步复查 ranges.csv，输出分数行名为 14_output。核对 20261225_234611_315480 与 20261225_234940_381321 的 isolated.json。",
+    "reason": "普通校准的 83 组权重完全相同。只压缩主干的一致位置由 2196 提升到 2333，值得优先检查主干。",
+    "risk": "越界位置按参考数值估算。电脑上的对照无法复现全部板端行为。",
+    "question": "越界减少为何不一定让选词更准？",
+    "answer": "得分最低的词也可能越界，处理这些词未必改变第一名。扩大范围还会拉大相邻编码间距。",
+    "next": "优先观察注意力投影和前馈层首次出现的大误差。",
+    "data": [
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "输出分数风险位置，共 2626 个",
+        "path": [
+          "diagnosis"
+        ],
+        "fields": [
+          "旧版越界位置",
+          "普通32越界位置",
+          "普通256越界位置"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "只替换主干的一致位置",
+        "path": [
+          "diagnosis"
+        ],
+        "fields": [
+          "CPU普通主干",
+          "CPU优化主干"
+        ]
+      }
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "related": [
+      "LFM-019"
+    ],
+    "commit": "87d1d03"
+  },
+  {
+    "id": "LFM-021",
+    "title": "用 Hessian 改进 4 位权重舍入",
+    "group": "2048c 校准",
+    "stage": "model",
+    "decision": "use",
+    "aliases": [
+      "Hessian",
+      "海森矩阵",
+      "权重优化"
+    ],
+    "why": "普通量化继续增加材料的收益很小，主干的权重误差却仍然明显。",
+    "change": "保持 32 条语料完全相同，使用 SDK 自带的 --weight_optimization hessian。这个选项在电脑量化阶段估计权重舍入对输出的影响，板端仍执行 W4A16。",
+    "files": {
+      "cli192/tools/recalibrate.py": "--weight-optimization hessian 传递给 SDK 原生命令，记录输入指纹。",
+      "sdk342/scripts/lfm_fast_graph.py": "校准会影响重新量化节点数量。逐个校验可变节点，保留核心结构和跨图一致性检查。",
+      "PTQ2048-精度报告.md": "列出中英、代码、数学和设备指标的解释及适用范围。"
+    },
+    "verify": "在 20261226_002223_179498 的 summary.json 查混合 32 条前后配对结果。再对照正式入口计时，确认加速或减速是否明显。",
+    "reason": "同一批 32 条从 77 题升到 105 题。十轮生成速度分别为每秒 94.61 和 94.49 个片段。当前推荐后者作为短问答候选。",
+    "risk": "仅验证了 32 条 Hessian。256 条 Hessian 和 256 条长校准量化均按用户时间要求停止。未替换正式部署。",
+    "question": "为什么设备端没显著变慢？",
+    "answer": "优化发生在模型转换阶段，实际执行图依然使用 4 位权重。",
+    "next": "若有完整实验时间，串行跑 256 条 Hessian，与同一份 32 条结果比较。",
+    "data": [
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "普通 32 条",
+        "path": [
+          "results",
+          "mix32"
+        ],
+        "fields": [
+          "答对",
+          "解码相同",
+          "生成每秒"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "32 条 Hessian",
+        "path": [
+          "results",
+          "mix32_hessian"
+        ],
+        "fields": [
+          "答对",
+          "中文",
+          "英文",
+          "数学",
+          "代码",
+          "解码相同",
+          "生成每秒"
+        ]
+      }
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "related": [
+      "LFM-020"
+    ],
+    "commit": "7273c99"
+  },
+  {
+    "id": "LFM-022",
+    "title": "用长文检索和原文预测检查接近满窗时的质量",
+    "group": "2048c 校准",
+    "stage": "model",
+    "decision": "defer",
+    "aliases": [
+      "长校准",
+      "订单检索",
+      "原文命中",
+      "2047"
+    ],
+    "why": "主问答集最长只有 485 个输入片段。要了解 2048c 的质量，必须用接近满窗的真实输入。",
+    "change": "保持 32 条中的 26 条不变，扩展其余六篇。用四档长度检索唯一订单号，再用中英各八组独立原文在四档上文长度下预测相同的后续 64 个片段。",
+    "files": {
+      "cli192/tools/ptq_longcheck.py": "生成目标位于前、中、后的中英记录。检查回答中出现的所有数字。",
+      "cli192/tools/ptq_natural.py": "排除校准与评估用过的文章，以实际原文作为上一位置的输入，独立核对生成图轨迹。",
+      "PTQ2048-复现.md": "记录原始数据、构建、运行和复算命令。"
+    },
+    "verify": "复核 20261226_002224_104336 中的 long.csv。原文命中数使用各版 passages.csv 复算。每档 1024 个预测位置，四档合计 4096 个。",
+    "reason": "加长六篇后订单检索由 6/24 降至 4/24。推荐版为 8/24，最靠近满窗的六题仍全部失败。暂缓将长材料检索作为可用功能。",
+    "risk": "重复目标只用于观察长度变化，六个检索目标和十六组原文都只是小样本。",
+    "question": "原文命中和逐步一致率为什么不同？",
+    "answer": "前者对照文章实际写出的词，后者对照原模型会选的词。原模型也可能选出另一种合理写法。",
+    "next": "在相同权重和输入下，先分离分块、位置和缓存误差，再检查是否需要局部提高位宽。",
+    "data": [
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "高精度参考",
+        "path": [
+          "results",
+          "fp32"
+        ],
+        "fields": [
+          "检索",
+          "近满窗",
+          "原文命中"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "普通 256 条",
+        "path": [
+          "results",
+          "mix256"
+        ],
+        "fields": [
+          "检索",
+          "近满窗",
+          "原文命中"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "加长 32 条",
+        "path": [
+          "results",
+          "mix32_long"
+        ],
+        "fields": [
+          "检索",
+          "近满窗",
+          "原文命中"
+        ]
+      },
+      {
+        "file": "experiments/evidence/calibration2048.json",
+        "label": "32 条加 Hessian",
+        "path": [
+          "results",
+          "mix32_hessian"
+        ],
+        "fields": [
+          "检索",
+          "近满窗",
+          "原文命中"
+        ]
+      }
+    ],
+    "precision": "W4A16 · Converter 8.16.0",
+    "related": [
+      "LFM-021"
+    ],
+    "commit": "87d1d03"
+  }
+]

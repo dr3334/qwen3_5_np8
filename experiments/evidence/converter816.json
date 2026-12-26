@@ -1,0 +1,172 @@
+{
+  "converter": "8.16.0",
+  "sdk": "3.4.2",
+  "cli": "1.9.2",
+  "np8": "8.0.11 build20260211",
+  "ncc": "8.2.31",
+  "board": "Titan 1 / mt6897",
+  "main": "277c267623f3443bdd7d53663faa0d344f6766680e7c353d85ad7740591f4580",
+  "runtime_sha256": "18d94038825d1741b753ea859c8dba6a8bd3ba48daa302160cd0d07e0aaf28e9",
+  "package_sha256": "5766f8f53c2d05e230c2e4ca932d7a16050522f3dcfaff1426c36214869d4f64",
+  "run": "20261225_162134_669654",
+  "evidence": "outputs/ConverterAB-1225-1552/board/20261225_162134_669654",
+  "protocol": "CLI 1.9.2 main, 128t + 32 decode steps, 1 warmup + 5 measured, median, decode_ms_est = steps*1000/CLI rate",
+  "graphs": {
+    "prefill.dla": {
+      "sha256": "68bc5671a4aa2a343607be0933fc788e3dca2a64f570ef85cce86daef8dba6f9",
+      "bytes": 118153364,
+      "tflite_sha256": "9821fc85a70132f6c9a3c14f43b1b8ae4cee46c80e1286d6ca75dca8b8019d84",
+      "target": "MDLA_5_0",
+      "steps": 1,
+      "w4": 83,
+      "compile_sha256": "494308394560cc330733e5ef4e57e18ce3723ff712db0d27e0cb9a359d138f5e",
+      "inputs": 33,
+      "outputs": 29,
+      "compile_s": null
+    },
+    "decode.dla": {
+      "sha256": "01f4dbc60a0f1675177a60f4bea30e5377d1fbe247fda1884a09d30b926f7b59",
+      "bytes": 118241539,
+      "tflite_sha256": "bbd766b5d427c5df66efda44bf56b8d5c488f080cd92cbf0f4835400c3a7dc1a",
+      "target": "MDLA_5_0",
+      "steps": 1,
+      "w4": 83,
+      "compile_sha256": "e2424b3131a9ca4782066dc6d7d4ec1a9c78952fe15cc05d4a435d65ab14f6c6",
+      "inputs": 33,
+      "outputs": 29,
+      "compile_s": null
+    }
+  },
+  "source": "10 calibration batches, 14 layers + tail, independent W4A16 PTQ, 128t/1t/1024c",
+  "text": {
+    "init_ms": 176.242,
+    "prompt": 128,
+    "decode": 32,
+    "prefill_tps": 2800.801729,
+    "decode_tps": 97.7845,
+    "prefill_ms": 45.7012,
+    "decode_ms_est": 327.250229,
+    "switch_ms": 97.5972,
+    "switch_back_ms": 101.113
+  },
+  "old_text": {
+    "init_ms": 108.179,
+    "prompt": 128,
+    "decode": 32,
+    "prefill_tps": 2764.417626,
+    "decode_tps": 95.9767,
+    "prefill_ms": 46.3027,
+    "decode_ms_est": 333.414256,
+    "switch_ms": 98.907,
+    "switch_back_ms": 105.273
+  },
+  "cache_pairs": 28,
+  "quant_metadata_equal": 15,
+  "w4_codes_equal": 83,
+  "w4_scales_equal": 83,
+  "cases_same": 4,
+  "cases_total": 5,
+  "legacy_cases_same": 3,
+  "math_first_difference": 8,
+  "math_at_difference": [
+    9151,
+    2056
+  ],
+  "benchmark_first_difference": 11,
+  "known_wrong": [
+    "2 + 2 -> 2",
+    "法国首都 -> 美国"
+  ],
+  "math_1t_host_8th_token": [
+    2056,
+    2056
+  ],
+  "host_cross": {
+    "math": {
+      "forced_history": 7,
+      "first_changed_cache": 2,
+      "different_cache_pairs": 26,
+      "board": {
+        "813": 9151,
+        "816": 2056
+      },
+      "combinations": {
+        "813_813": {
+          "top2": [
+            2056,
+            9151
+          ],
+          "gap_int16": 1115,
+          "prefix_top1_match": true
+        },
+        "813_816": {
+          "top2": [
+            2056,
+            9151
+          ],
+          "gap_int16": 1020,
+          "prefix_top1_match": true
+        },
+        "816_813": {
+          "top2": [
+            2056,
+            9151
+          ],
+          "gap_int16": 1068,
+          "prefix_top1_match": false
+        },
+        "816_816": {
+          "top2": [
+            2056,
+            9151
+          ],
+          "gap_int16": 876,
+          "prefix_top1_match": true
+        }
+      }
+    },
+    "long": {
+      "forced_history": 10,
+      "first_changed_cache": 2,
+      "different_cache_pairs": 26,
+      "board": {
+        "813": 523,
+        "816": 521
+      },
+      "combinations": {
+        "813_813": {
+          "top2": [
+            523,
+            521
+          ],
+          "gap_int16": 10,
+          "prefix_top1_match": false
+        },
+        "813_816": {
+          "top2": [
+            523,
+            521
+          ],
+          "gap_int16": 2,
+          "prefix_top1_match": false
+        },
+        "816_813": {
+          "top2": [
+            521,
+            523
+          ],
+          "gap_int16": 58,
+          "prefix_top1_match": false
+        },
+        "816_816": {
+          "top2": [
+            521,
+            523
+          ],
+          "gap_int16": 30,
+          "prefix_top1_match": false
+        }
+      }
+    }
+  }
+}
